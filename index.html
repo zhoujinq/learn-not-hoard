@@ -1,0 +1,1698 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Learn, Not Hoard · 反囤积学习工作台</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23F6F1E7' stroke='%23B84A27' stroke-width='4'/%3E%3Cpath d='M18 18h10v28H18zM34 18h12v6H40v22h-6z' fill='%231F1D1A'/%3E%3Ccircle cx='46' cy='42' r='6' fill='%23B84A27'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #f6f1e7;
+      --paper: #fffdf8;
+      --paper-alt: #f2eadc;
+      --ink: #1f1d1a;
+      --ink-muted: #5e584f;
+      --border: #d9cebe;
+      --border-strong: #bfb19d;
+      --accent: #b84a27;
+      --accent-dark: #93381b;
+      --green: #245c43;
+      --green-bg: #e7f3ec;
+      --green-border: #a9d3bc;
+      --yellow: #9a5b08;
+      --yellow-bg: #fdf3df;
+      --yellow-border: #e7c98f;
+      --red: #a6261b;
+      --red-bg: #fbe9e7;
+      --red-border: #e7aba5;
+      --shadow: 0 2px 10px rgba(31, 29, 26, 0.05);
+      --radius: 12px;
+      --font-serif: "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, "Times New Roman", serif;
+      --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+
+    header.hero {
+      border-bottom: 2px solid var(--ink);
+      padding-bottom: 20px;
+      margin-bottom: 24px;
+    }
+
+    .hero-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 16px;
+    }
+
+    .kicker {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent);
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    h1 {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-size: clamp(26px, 4vw, 36px);
+      line-height: 1.2;
+      letter-spacing: -0.01em;
+    }
+
+    .subtitle {
+      margin: 8px 0 0;
+      color: var(--ink-muted);
+      font-size: 15px;
+      max-width: 680px;
+    }
+
+    .summary-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 12px;
+      margin-top: 18px;
+    }
+
+    .stat-tile {
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+
+    .stat-label {
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin-bottom: 4px;
+    }
+
+    .stat-value {
+      font-family: var(--font-mono);
+      font-size: 18px;
+      font-weight: 700;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      border: 1px solid transparent;
+    }
+
+    .pill.green { background: var(--green-bg); color: var(--green); border-color: var(--green-border); }
+    .pill.yellow { background: var(--yellow-bg); color: var(--yellow); border-color: var(--yellow-border); }
+    .pill.red { background: var(--red-bg); color: var(--red); border-color: var(--red-border); }
+    .pill.neutral { background: var(--paper-alt); color: var(--ink-muted); border-color: var(--border); }
+
+    .grid-main {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 24px;
+    }
+
+    section.card {
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px 24px;
+      box-shadow: var(--shadow);
+    }
+
+    .card-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 12px;
+      margin-bottom: 16px;
+    }
+
+    .card-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .module-tag {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--ink);
+      color: var(--paper);
+    }
+
+    h2 {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-size: 21px;
+    }
+
+    .card-desc {
+      margin: 0 0 16px;
+      font-size: 14px;
+      color: var(--ink-muted);
+    }
+
+    /* Module A: Diagnostic */
+    .q-list {
+      display: grid;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    .q-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #fffefb;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .q-item:hover {
+      border-color: var(--border-strong);
+      background: var(--paper-alt);
+    }
+
+    .q-item.checked {
+      border-color: var(--accent);
+      background: #fdf6ef;
+    }
+
+    .q-item input[type="checkbox"] {
+      margin-top: 4px;
+      width: 18px;
+      height: 18px;
+      accent-color: var(--accent);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .q-text {
+      font-size: 14.5px;
+      color: var(--ink);
+    }
+
+    .verdict-box {
+      border-radius: 10px;
+      padding: 16px 18px;
+      border: 1px solid var(--border);
+    }
+
+    .verdict-box.green { background: var(--green-bg); border-color: var(--green-border); color: var(--green); }
+    .verdict-box.yellow { background: var(--yellow-bg); border-color: var(--yellow-border); color: var(--yellow); }
+    .verdict-box.red { background: var(--red-bg); border-color: var(--red-border); color: var(--red); }
+
+    .verdict-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      font-weight: 700;
+      font-size: 16px;
+      margin-bottom: 6px;
+    }
+
+    .verdict-action {
+      margin: 8px 0 0;
+      font-size: 14px;
+      color: var(--ink);
+      background: rgba(255, 255, 255, 0.72);
+      padding: 10px 12px;
+      border-radius: 8px;
+      border-left: 3px solid currentColor;
+    }
+
+    /* Forms & Inputs */
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .field.full {
+      grid-column: 1 / -1;
+    }
+
+    label {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .label-hint {
+      font-weight: 400;
+      color: var(--ink-muted);
+      margin-left: 6px;
+      font-size: 12px;
+    }
+
+    input[type="text"],
+    input[type="url"],
+    input[type="number"],
+    textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      background: #ffffff;
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 14px;
+    }
+
+    input:focus, textarea:focus {
+      outline: 2px solid rgba(184, 74, 39, 0.25);
+      border-color: var(--accent);
+    }
+
+    textarea {
+      resize: vertical;
+      min-height: 70px;
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    button {
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      font-weight: 700;
+      padding: 9px 15px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--paper);
+      color: var(--ink);
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.05s ease;
+    }
+
+    button:hover:not(:disabled) {
+      background: var(--paper-alt);
+    }
+
+    button:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+
+    button:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
+
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    button.primary:hover:not(:disabled) {
+      background: var(--accent-dark);
+      border-color: var(--accent-dark);
+    }
+
+    button.ink {
+      background: var(--ink);
+      border-color: var(--ink);
+      color: var(--paper);
+    }
+
+    button.ink:hover:not(:disabled) {
+      background: #35312c;
+    }
+
+    button.danger-ghost {
+      color: var(--red);
+      border-color: var(--red-border);
+      background: transparent;
+      padding: 5px 10px;
+      font-size: 12px;
+    }
+
+    button.danger-ghost:hover:not(:disabled) {
+      background: var(--red-bg);
+    }
+
+    /* Module B: Materials */
+    .material-add-bar {
+      display: grid;
+      grid-template-columns: 1.4fr 1.2fr auto;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    @media (max-width: 700px) {
+      .material-add-bar { grid-template-columns: 1fr; }
+    }
+
+    .alert-banner {
+      display: none;
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 13.5px;
+      font-weight: 600;
+      margin-bottom: 12px;
+    }
+
+    .alert-banner.show { display: block; }
+    .alert-banner.error { background: var(--red-bg); color: var(--red); border: 1px solid var(--red-border); }
+    .alert-banner.ok { background: var(--green-bg); color: var(--green); border: 1px solid var(--green-border); }
+    .alert-banner.warn { background: var(--yellow-bg); color: var(--yellow); border: 1px solid var(--yellow-border); }
+
+    .material-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      gap: 10px;
+    }
+
+    .material-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #fffefb;
+    }
+
+    .material-index {
+      font-family: var(--font-mono);
+      font-weight: 700;
+      font-size: 12px;
+      color: var(--accent);
+      margin-right: 8px;
+    }
+
+    .material-link {
+      color: var(--accent-dark);
+      font-size: 12.5px;
+      word-break: break-all;
+      display: inline-block;
+      margin-top: 2px;
+    }
+
+    .empty-hint {
+      padding: 16px;
+      text-align: center;
+      border: 1px dashed var(--border-strong);
+      border-radius: 10px;
+      color: var(--ink-muted);
+      font-size: 13.5px;
+      background: var(--paper-alt);
+    }
+
+    /* Module C: Timer & Logs */
+    .timer-layout {
+      display: grid;
+      grid-template-columns: minmax(260px, 340px) 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 820px) {
+      .timer-layout { grid-template-columns: 1fr; }
+    }
+
+    .timer-panel {
+      background: var(--paper-alt);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      text-align: center;
+    }
+
+    .mode-switch {
+      display: inline-flex;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      overflow: hidden;
+      margin-bottom: 14px;
+      background: var(--paper);
+    }
+
+    .mode-switch button {
+      border: none;
+      border-radius: 0;
+      padding: 7px 12px;
+      font-size: 12.5px;
+    }
+
+    .mode-switch button.active {
+      background: var(--ink);
+      color: var(--paper);
+    }
+
+    .timer-clock {
+      font-family: var(--font-mono);
+      font-size: 52px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      line-height: 1.1;
+      margin: 6px 0 8px;
+      color: var(--ink);
+    }
+
+    .timer-status {
+      font-size: 13px;
+      color: var(--ink-muted);
+      margin-bottom: 14px;
+    }
+
+    .ratio-bar-wrap {
+      margin: 14px 0 16px;
+      padding: 12px 14px;
+      background: var(--paper-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+
+    .ratio-bar-track {
+      height: 10px;
+      border-radius: 999px;
+      background: #e2d8c7;
+      overflow: hidden;
+      margin: 8px 0 6px;
+    }
+
+    .ratio-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--green);
+      transition: width 0.25s ease;
+    }
+
+    .ratio-bar-fill.yellow { background: var(--yellow); }
+    .ratio-bar-fill.red { background: var(--red); }
+
+    .log-list {
+      display: grid;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .log-item {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      background: #fffefb;
+    }
+
+    .log-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+      font-size: 12.5px;
+      color: var(--ink-muted);
+    }
+
+    .log-output {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink);
+      margin: 4px 0;
+    }
+
+    .log-blocker {
+      font-size: 13px;
+      color: var(--ink-muted);
+      margin: 4px 0 0;
+    }
+
+    .md-preview {
+      margin-top: 12px;
+      display: none;
+    }
+
+    .md-preview.show { display: block; }
+
+    .md-preview pre {
+      background: #1f1d1a;
+      color: #f6f1e7;
+      padding: 14px;
+      border-radius: 10px;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      margin: 0;
+    }
+
+    footer {
+      margin-top: 32px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--ink-muted);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="hero">
+      <div class="hero-top">
+        <div>
+          <div class="kicker">LEARN, NOT HOARD · AI NATIVE ANTI-HOARDING WORKBENCH</div>
+          <h1>反囤积学习工作台</h1>
+          <p class="subtitle">你沉迷找资料、建目录、收书单，不是因为你太认真，而是因为你在用低阻力的「筹备感」冒充高阻力的「真学习」。用硬门禁把注意力拉回输出本身。</p>
+        </div>
+        <div class="btn-row">
+          <button type="button" id="btn-load-sample">填入实战示例</button>
+          <button type="button" id="btn-reset-all" class="danger-ghost">清空全部本地数据</button>
+        </div>
+      </div>
+
+      <div class="summary-strip" aria-label="核心指标总览">
+        <div class="stat-tile">
+          <div class="stat-label">当前自检状态</div>
+          <div class="stat-value"><span id="summary-diag-pill" class="pill green">绿灯 · 真在学习</span></div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">已锁资料（硬上限 3 份）</div>
+          <div class="stat-value" id="summary-mat-count">0 / 3</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">累计真实学习占比</div>
+          <div class="stat-value" id="summary-ratio">0%</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">实战 / 筹备总分钟</div>
+          <div class="stat-value" id="summary-minutes">0m / 0m</div>
+        </div>
+      </div>
+    </header>
+
+    <main class="grid-main">
+      <!-- Module A -->
+      <section class="card" aria-labelledby="mod-a-title">
+        <div class="card-header">
+          <div class="card-title-wrap">
+            <span class="module-tag">模块 A</span>
+            <h2 id="mod-a-title">「筹备空虚循环」红黄绿急诊自检</h2>
+          </div>
+          <button type="button" id="btn-clear-diag">重置 6 题</button>
+        </div>
+        <p class="card-desc">只看过去 24 小时或此刻的客观行为，不要给自己找借口。勾选你正在发生的条目，立刻判定是否需要强制止损：</p>
+        <div id="diag-questions" class="q-list"></div>
+        <div id="diag-verdict" class="verdict-box green" role="status" aria-live="polite"></div>
+      </section>
+
+      <!-- Module B -->
+      <section class="card" aria-labelledby="mod-b-title">
+        <div class="card-header">
+          <div class="card-title-wrap">
+            <span class="module-tag">模块 B</span>
+            <h2 id="mod-b-title">3 份资料硬上限锁定器（先定产出，再锁资料）</h2>
+          </div>
+          <span id="mat-cap-pill" class="pill neutral">0 / 3 份</span>
+        </div>
+        <p class="card-desc">硬门禁：先把「15 分钟后桌面上会多出什么可验收产出」放第一位。资料最多 3 份，想加第 4 份必须先删 1 份。</p>
+
+        <div class="form-grid">
+          <div class="field full">
+            <label for="input-deliverable">第 1 步（必填）：15 分钟内可客观验收的最小产出物 <span class="label-hint">例：不看答案跑通 3 条 SQL LEFT JOIN 查询并核对结果</span></label>
+            <input type="text" id="input-deliverable" maxlength="200" placeholder="写下 15 分钟后桌面上会多出的具体、可验收结果……" />
+          </div>
+          <div class="field">
+            <label for="input-goal">本次学习主题 / 目标 <span class="label-hint">一句话说清，不写大纲</span></label>
+            <input type="text" id="input-goal" maxlength="140" placeholder="例：搞懂 SQL JOIN 与 GROUP BY 组合查询" />
+          </div>
+          <div class="field">
+            <label for="input-first-step">先硬做什么（不看资料的前 5 分钟动作）</label>
+            <input type="text" id="input-first-step" maxlength="160" placeholder="例：凭记忆直接手写第 1 条查询，跑出报错再查文档" />
+          </div>
+        </div>
+
+        <label for="input-mat-title" style="display:block; margin-bottom:6px;">第 2 步：锁定本次最小可用资料（硬上限 3 份）</label>
+        <div class="material-add-bar">
+          <input type="text" id="input-mat-title" maxlength="120" placeholder="资料名称（写清只看哪一节，如：SQLite JOIN 官方文档）" />
+          <input type="url" id="input-mat-url" maxlength="300" placeholder="可选链接（仅限 https:// 或 http://）" />
+          <button type="button" id="btn-add-material" class="primary">添加资料</button>
+        </div>
+
+        <div id="mat-alert" class="alert-banner" role="alert"></div>
+        <ul id="material-list" class="material-list"></ul>
+      </section>
+
+      <!-- Module C -->
+      <section class="card" aria-labelledby="mod-c-title">
+        <div class="card-header">
+          <div class="card-title-wrap">
+            <span class="module-tag">模块 C</span>
+            <h2 id="mod-c-title">「先输出，再查资料」25 分钟实战计时器 + 复盘记录</h2>
+          </div>
+          <div class="btn-row">
+            <button type="button" id="btn-copy-md">复制 Markdown</button>
+            <button type="button" id="btn-download-md" class="ink">导出 .md 日志</button>
+          </div>
+        </div>
+        <p class="card-desc">先开 25 分钟实战计时器硬做，卡住再查上面锁定的 ≤3 份资料；筹备模式硬限 10 分钟。每次结束后记账，盯死「真实学习占比」。</p>
+
+        <div class="timer-layout">
+          <div class="timer-panel">
+            <div class="mode-switch" role="tablist" aria-label="计时器模式">
+              <button type="button" id="mode-practice" class="active" role="tab" aria-selected="true">实战输出 25m</button>
+              <button type="button" id="mode-prep" role="tab" aria-selected="false">限时筹备 10m</button>
+            </div>
+            <div id="timer-display" class="timer-clock">25:00</div>
+            <div id="timer-status" class="timer-status">就绪 · 先动手卡住，再翻资料</div>
+            <div class="btn-row" style="justify-content:center;">
+              <button type="button" id="btn-timer-start" class="primary">开始</button>
+              <button type="button" id="btn-timer-pause" disabled>暂停</button>
+              <button type="button" id="btn-timer-reset">重置</button>
+            </div>
+          </div>
+
+          <div>
+            <div class="form-grid" style="margin-bottom:10px;">
+              <div class="field">
+                <label for="input-prep-min">本次筹备耗时（分钟）</label>
+                <input type="number" id="input-prep-min" min="0" max="600" step="1" value="5" />
+              </div>
+              <div class="field">
+                <label for="input-practice-min">本次实战耗时（分钟）</label>
+                <input type="number" id="input-practice-min" min="0" max="600" step="1" value="25" />
+              </div>
+              <div class="field full">
+                <label for="input-log-output">本次真实可验证产出（必填 · 无产出不记学习时长）</label>
+                <input type="text" id="input-log-output" maxlength="240" placeholder="例：在本地跑通 3 条 LEFT JOIN 查询，发现 NULL 过滤放 WHERE 会误杀左表行" />
+              </div>
+              <div class="field full">
+                <label for="input-log-blocker">暴露出的真实卡点 / 下次精准查什么（选填）</label>
+                <input type="text" id="input-log-blocker" maxlength="240" placeholder="例：ON 与 WHERE 过滤顺序的区别，下次直接查 SQLite 查询计划文档" />
+              </div>
+            </div>
+            <div class="btn-row">
+              <button type="button" id="btn-save-log" class="primary">记录本次复盘</button>
+              <span id="live-ratio-preview" class="pill green">本次真实学习占比：83.3%</span>
+            </div>
+            <div id="log-alert" class="alert-banner" style="margin-top:10px;" role="alert"></div>
+          </div>
+        </div>
+
+        <div class="ratio-bar-wrap">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:13px; font-weight:700;">
+            <span>累计真实学习占比（目标 ≥ 70%）</span>
+            <span id="ratio-health-label">尚无记录</span>
+          </div>
+          <div class="ratio-bar-track">
+            <div id="ratio-bar-fill" class="ratio-bar-fill"></div>
+          </div>
+          <div id="ratio-detail-text" style="font-size:12.5px; color:var(--ink-muted);">记录第 1 次实战后开始统计「筹备分钟 vs 实战分钟」。</div>
+        </div>
+
+        <div id="log-list" class="log-list"></div>
+
+        <div id="md-preview" class="md-preview">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <strong style="font-size:13px;">Markdown 学习日志预览</strong>
+            <button type="button" id="btn-close-md" style="padding:4px 10px; font-size:12px;">收起</button>
+          </div>
+          <pre id="md-preview-code"></pre>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <span>Learn, Not Hoard · 纯本地离线运行，零外部依赖，数据保存在浏览器 localStorage</span>
+      <span>五条铁律：资料 ≤ 3 份 · 先交最小产出 · 筹备 ≤ 10 分钟 · 1 消费 = 1 验证 · 禁止无目标建目录</span>
+    </footer>
+  </div>
+
+  <script id="lnh-core">
+    (function (root) {
+      "use strict";
+
+      const MAX_MATERIALS = 3;
+      const STORAGE_KEY = "learn_not_hoard_v1";
+
+      const DIAGNOSTIC_QUESTIONS = [
+        {
+          id: "q1",
+          text: "打开学习工具已超过 10 分钟，但还没有写下 1 行代码、做完 1 道题或输出 1 段自己的话。"
+        },
+        {
+          id: "q2",
+          text: "正在（或刚刚）搜寻第 4 份以上的书单、教程、视频合集或「全网最全学习路线图」。"
+        },
+        {
+          id: "q3",
+          text: "花时间整理收藏夹、挑笔记软件、建目录标签或美化知识看板，却还没做出第 1 个真实作品。"
+        },
+        {
+          id: "q4",
+          text: "现在说不清楚「15 分钟后桌面上会多出哪一个具体、可客观验收的产出物」。"
+        },
+        {
+          id: "q5",
+          text: "脑子里想着「等我把基础全看完 / 资料全收齐 / 环境全配完美，再正式开始」。"
+        },
+        {
+          id: "q6",
+          text: "刚看完一份资料时觉得很充实，但合上屏幕后讲不出 1 个能自己独立复现的关键步骤。"
+        }
+      ];
+
+      const VALID_Q_IDS = new Set(DIAGNOSTIC_QUESTIONS.map((q) => q.id));
+
+      const TIMER_PRESETS = {
+        practice: 25 * 60,
+        prep: 10 * 60
+      };
+
+      function escapeHtml(value) {
+        return String(value == null ? "" : value)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function sanitizeUrl(raw) {
+        const trimmed = String(raw == null ? "" : raw).trim();
+        if (!trimmed) {
+          return { ok: true, url: "" };
+        }
+        try {
+          const parsed = new URL(trimmed);
+          if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+            return {
+              ok: false,
+              url: "",
+              error: "链接协议不安全：仅允许 http:// 或 https:// 链接。"
+            };
+          }
+          return { ok: true, url: parsed.href };
+        } catch (_err) {
+          return {
+            ok: false,
+            url: "",
+            error: "链接格式无效：请填写完整的 http:// 或 https:// 地址，或留空。"
+          };
+        }
+      }
+
+      function evaluateDiagnostic(checkedIds) {
+        const uniqueValid = [];
+        const seen = new Set();
+        if (Array.isArray(checkedIds)) {
+          for (const id of checkedIds) {
+            if (VALID_Q_IDS.has(id) && !seen.has(id)) {
+              seen.add(id);
+              uniqueValid.push(id);
+            }
+          }
+        }
+        const score = uniqueValid.length;
+        if (score <= 1) {
+          return {
+            level: "green",
+            label: "绿灯 · 真在学习",
+            score,
+            max: DIAGNOSTIC_QUESTIONS.length,
+            headline: "状态清醒：你没有被筹备幻觉绑架。",
+            stopLossAction: "立刻在模块 B 写死 15 分钟最小产出，然后直接启动模块 C 的 25 分钟实战计时器。"
+          };
+        }
+        if (score <= 3) {
+          return {
+            level: "yellow",
+            label: "黄灯 · 轻度拖延筹备",
+            score,
+            max: DIAGNOSTIC_QUESTIONS.length,
+            headline: "预警：你已经开始用「找资料 / 搭框架」替代真实输出。",
+            stopLossAction: "强制止损：立刻关掉多余搜索标签页，给自己开 10 分钟筹备倒计时，锁死 ≤3 份资料后马上硬做最小产出。"
+          };
+        }
+        return {
+          level: "red",
+          label: "红灯 · 重度资料囤积",
+          score,
+          max: DIAGNOSTIC_QUESTIONS.length,
+          headline: "已掉进「筹备空虚循环」：你在做学习题材的电子收纳，而非学习。",
+          stopLossAction: "立刻停手！禁止再搜新书单/新教程/新笔记模板。只留手头最直接的 1 份材料，哪怕看不懂也先硬做 15 分钟最小产出，带着报错再回头查。"
+        };
+      }
+
+      function addMaterial(materials, input) {
+        const list = Array.isArray(materials) ? materials.slice() : [];
+        if (list.length >= MAX_MATERIALS) {
+          return {
+            ok: false,
+            code: "LIMIT_REACHED",
+            error: "硬门禁拦截：资料已达 3 份上限。想加第 4 份，必须先删除 1 份旧资料——不要用收藏替代学习。",
+            materials: list
+          };
+        }
+        const title = String(input && input.title != null ? input.title : "").trim();
+        if (!title) {
+          return {
+            ok: false,
+            code: "EMPTY_TITLE",
+            error: "请填写资料名称（最好精确到只看哪一节）。",
+            materials: list
+          };
+        }
+        const clippedTitle = title.slice(0, 120);
+        const dup = list.some((m) => String(m.title).trim().toLowerCase() === clippedTitle.toLowerCase());
+        if (dup) {
+          return {
+            ok: false,
+            code: "DUPLICATE_TITLE",
+            error: "这份资料已经在清单里了，直接开始用，不用重复添加。",
+            materials: list
+          };
+        }
+        const urlCheck = sanitizeUrl(input && input.url);
+        if (!urlCheck.ok) {
+          return {
+            ok: false,
+            code: "INVALID_URL",
+            error: urlCheck.error,
+            materials: list
+          };
+        }
+        const item = {
+          id: "mat_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7),
+          title: clippedTitle,
+          url: urlCheck.url
+        };
+        list.push(item);
+        return { ok: true, code: "OK", item, materials: list };
+      }
+
+      function removeMaterial(materials, id) {
+        if (!Array.isArray(materials)) return [];
+        return materials.filter((m) => m.id !== id);
+      }
+
+      function createTimerState(mode) {
+        const normalizedMode = mode === "prep" ? "prep" : "practice";
+        const durationSec = TIMER_PRESETS[normalizedMode];
+        return {
+          mode: normalizedMode,
+          durationSec,
+          remainingSec: durationSec,
+          elapsedSec: 0,
+          status: "idle"
+        };
+      }
+
+      function startTimer(state) {
+        const base = state && typeof state === "object" ? Object.assign({}, state) : createTimerState("practice");
+        if (base.status === "completed" || base.remainingSec <= 0) {
+          base.remainingSec = base.durationSec;
+          base.elapsedSec = 0;
+        }
+        base.status = "running";
+        return base;
+      }
+
+      function pauseTimer(state) {
+        const base = state && typeof state === "object" ? Object.assign({}, state) : createTimerState("practice");
+        if (base.status === "running") {
+          base.status = "paused";
+        }
+        return base;
+      }
+
+      function resetTimer(state, nextMode) {
+        const mode = nextMode === "prep" || nextMode === "practice"
+          ? nextMode
+          : (state && state.mode === "prep" ? "prep" : "practice");
+        return createTimerState(mode);
+      }
+
+      function tickTimer(state, deltaSec) {
+        const base = state && typeof state === "object" ? Object.assign({}, state) : createTimerState("practice");
+        if (base.status !== "running") return base;
+        const step = Number.isFinite(deltaSec) && deltaSec > 0 ? Math.floor(deltaSec) : 1;
+        const actual = Math.min(base.remainingSec, step);
+        base.remainingSec = Math.max(0, base.remainingSec - actual);
+        base.elapsedSec = (base.elapsedSec || 0) + actual;
+        if (base.remainingSec === 0) {
+          base.status = "completed";
+        }
+        return base;
+      }
+
+      function formatSeconds(sec) {
+        const safe = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0));
+        const m = Math.floor(safe / 60);
+        const s = safe % 60;
+        return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+      }
+
+      function calculateLearningRatio(prepMinutes, practiceMinutes) {
+        const prep = Number(prepMinutes);
+        const practice = Number(practiceMinutes);
+        if (!Number.isFinite(prep) || !Number.isFinite(practice) || prep < 0 || practice < 0) {
+          return { ok: false, error: "耗时必须为大于等于 0 的有效数字。", ratio: 0, total: 0, level: "empty" };
+        }
+        const total = prep + practice;
+        if (total === 0) {
+          return { ok: true, ratio: 0, total: 0, level: "empty", label: "尚无时长" };
+        }
+        const ratio = Math.round((practice / total) * 1000) / 10;
+        let level = "red";
+        let label = "红灯 · 筹备吞噬实战";
+        if (ratio >= 70) {
+          level = "green";
+          label = "绿灯 · 实战主导";
+        } else if (ratio >= 40) {
+          level = "yellow";
+          label = "黄灯 · 筹备偏重";
+        }
+        return { ok: true, ratio, total, level, label };
+      }
+
+      function addSessionLog(logs, entry) {
+        const list = Array.isArray(logs) ? logs.slice() : [];
+        const output = String(entry && entry.output != null ? entry.output : "").trim();
+        if (!output) {
+          return {
+            ok: false,
+            code: "EMPTY_OUTPUT",
+            error: "硬门禁拦截：必须填写本次真实可验证产出，没有产出的阅读不计入学习记录。",
+            logs: list
+          };
+        }
+        const prep = Number(entry && entry.prepMinutes);
+        const practice = Number(entry && entry.practiceMinutes);
+        const calc = calculateLearningRatio(prep, practice);
+        if (!calc.ok || calc.total <= 0) {
+          return {
+            ok: false,
+            code: "INVALID_DURATION",
+            error: "请填写有效的筹备或实战耗时（两者之和须大于 0 分钟，且不能为负数）。",
+            logs: list
+          };
+        }
+        const item = {
+          id: "log_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7),
+          createdAt: entry && entry.createdAt ? String(entry.createdAt) : new Date().toISOString(),
+          prepMinutes: Math.round(prep * 10) / 10,
+          practiceMinutes: Math.round(practice * 10) / 10,
+          ratio: calc.ratio,
+          level: calc.level,
+          output: output.slice(0, 240),
+          blocker: String(entry && entry.blocker != null ? entry.blocker : "").trim().slice(0, 240),
+          goal: String(entry && entry.goal != null ? entry.goal : "").trim().slice(0, 140),
+          deliverable: String(entry && entry.deliverable != null ? entry.deliverable : "").trim().slice(0, 200)
+        };
+        list.unshift(item);
+        return { ok: true, code: "OK", item, logs: list };
+      }
+
+      function computeAggregateStats(logs) {
+        const list = Array.isArray(logs) ? logs : [];
+        let totalPrep = 0;
+        let totalPractice = 0;
+        for (const l of list) {
+          const p = Number(l && l.prepMinutes);
+          const r = Number(l && l.practiceMinutes);
+          if (Number.isFinite(p) && p >= 0) totalPrep += p;
+          if (Number.isFinite(r) && r >= 0) totalPractice += r;
+        }
+        totalPrep = Math.round(totalPrep * 10) / 10;
+        totalPractice = Math.round(totalPractice * 10) / 10;
+        const calc = calculateLearningRatio(totalPrep, totalPractice);
+        return {
+          sessionCount: list.length,
+          totalPrep,
+          totalPractice,
+          ratio: calc.ratio,
+          level: calc.level,
+          label: calc.label
+        };
+      }
+
+      function escapeMdInline(text) {
+        return String(text == null ? "" : text).replace(/\r?\n/g, " ").replace(/\|/g, "\\|").trim();
+      }
+
+      function exportMarkdown(state) {
+        const safeState = state && typeof state === "object" ? state : {};
+        const diag = evaluateDiagnostic(safeState.checkedIds || []);
+        const materials = Array.isArray(safeState.materials) ? safeState.materials.slice(0, MAX_MATERIALS) : [];
+        const logs = Array.isArray(safeState.logs) ? safeState.logs : [];
+        const stats = computeAggregateStats(logs);
+        const nowStr = safeState.exportedAt ? String(safeState.exportedAt) : new Date().toISOString();
+
+        const lines = [
+          "# Learn, Not Hoard · 反囤积学习日志",
+          "",
+          "- 导出时间：" + nowStr,
+          "- 当前急诊状态：**" + diag.label + "**（命中 " + diag.score + "/" + diag.max + " 项）",
+          "- 止损动作：" + diag.stopLossAction,
+          "",
+          "## 本次锁定战场",
+          "",
+          "- **15 分钟可验收最小产出**：" + (escapeMdInline(safeState.deliverable) || "（未填写）"),
+          "- **学习目标**：" + (escapeMdInline(safeState.goal) || "（未填写）"),
+          "- **前 5 分钟先硬做什么**：" + (escapeMdInline(safeState.firstStep) || "（未填写）"),
+          "",
+          "### 锁定资料清单（硬上限 " + MAX_MATERIALS + " 份，当前 " + materials.length + " 份）",
+          ""
+        ];
+
+        if (materials.length === 0) {
+          lines.push("- （暂无锁定资料）");
+        } else {
+          materials.forEach((m, idx) => {
+            const title = escapeMdInline(m.title);
+            const urlOk = sanitizeUrl(m.url);
+            if (urlOk.ok && urlOk.url) {
+              lines.push((idx + 1) + ". [" + title + "](" + urlOk.url + ")");
+            } else {
+              lines.push((idx + 1) + ". " + title);
+            }
+          });
+        }
+
+        lines.push(
+          "",
+          "## 真实学习占比统计",
+          "",
+          "- 累计记录次数：" + stats.sessionCount + " 次",
+          "- 累计筹备耗时：" + stats.totalPrep + " 分钟",
+          "- 累计实战耗时：" + stats.totalPractice + " 分钟",
+          "- **累计真实学习占比：" + stats.ratio + "%**（" + stats.label + "）",
+          "",
+          "## 实战复盘记录",
+          ""
+        );
+
+        if (logs.length === 0) {
+          lines.push("暂无复盘记录。");
+        } else {
+          lines.push("| 时间 | 筹备(m) | 实战(m) | 真实占比 | 真实可验证产出 | 卡点/下次查什么 |");
+          lines.push("|---|---:|---:|---:|---|---|");
+          for (const log of logs) {
+            lines.push(
+              "| " + escapeMdInline(log.createdAt) +
+              " | " + log.prepMinutes +
+              " | " + log.practiceMinutes +
+              " | " + log.ratio + "%" +
+              " | " + escapeMdInline(log.output) +
+              " | " + (escapeMdInline(log.blocker) || "-") + " |"
+            );
+          }
+        }
+
+        return lines.join("\n") + "\n";
+      }
+
+      function createDefaultState() {
+        return {
+          checkedIds: [],
+          goal: "",
+          deliverable: "",
+          firstStep: "",
+          materials: [],
+          logs: []
+        };
+      }
+
+      function normalizeState(raw) {
+        const def = createDefaultState();
+        if (!raw || typeof raw !== "object") return def;
+        const checkedIds = Array.isArray(raw.checkedIds)
+          ? raw.checkedIds.filter((id) => VALID_Q_IDS.has(id))
+          : [];
+        const materials = [];
+        if (Array.isArray(raw.materials)) {
+          for (const m of raw.materials) {
+            if (materials.length >= MAX_MATERIALS) break;
+            if (m && typeof m.title === "string" && m.title.trim()) {
+              const urlCheck = sanitizeUrl(m.url);
+              materials.push({
+                id: typeof m.id === "string" && m.id ? m.id : "mat_" + materials.length,
+                title: m.title.trim().slice(0, 120),
+                url: urlCheck.ok ? urlCheck.url : ""
+              });
+            }
+          }
+        }
+        const logs = [];
+        if (Array.isArray(raw.logs)) {
+          for (const l of raw.logs) {
+            if (l && typeof l.output === "string" && l.output.trim()) {
+              const prep = Number(l.prepMinutes);
+              const practice = Number(l.practiceMinutes);
+              const calc = calculateLearningRatio(prep, practice);
+              if (calc.ok && calc.total > 0) {
+                logs.push({
+                  id: typeof l.id === "string" && l.id ? l.id : "log_" + logs.length,
+                  createdAt: typeof l.createdAt === "string" ? l.createdAt : "",
+                  prepMinutes: Math.round(prep * 10) / 10,
+                  practiceMinutes: Math.round(practice * 10) / 10,
+                  ratio: calc.ratio,
+                  level: calc.level,
+                  output: l.output.trim().slice(0, 240),
+                  blocker: typeof l.blocker === "string" ? l.blocker.trim().slice(0, 240) : "",
+                  goal: typeof l.goal === "string" ? l.goal.trim().slice(0, 140) : "",
+                  deliverable: typeof l.deliverable === "string" ? l.deliverable.trim().slice(0, 200) : ""
+                });
+              }
+            }
+          }
+        }
+        return {
+          checkedIds: Array.from(new Set(checkedIds)),
+          goal: typeof raw.goal === "string" ? raw.goal.slice(0, 140) : "",
+          deliverable: typeof raw.deliverable === "string" ? raw.deliverable.slice(0, 200) : "",
+          firstStep: typeof raw.firstStep === "string" ? raw.firstStep.slice(0, 160) : "",
+          materials,
+          logs
+        };
+      }
+
+      root.LearnNotHoard = {
+        MAX_MATERIALS,
+        STORAGE_KEY,
+        DIAGNOSTIC_QUESTIONS,
+        TIMER_PRESETS,
+        escapeHtml,
+        sanitizeUrl,
+        evaluateDiagnostic,
+        addMaterial,
+        removeMaterial,
+        createTimerState,
+        startTimer,
+        pauseTimer,
+        resetTimer,
+        tickTimer,
+        formatSeconds,
+        calculateLearningRatio,
+        addSessionLog,
+        computeAggregateStats,
+        exportMarkdown,
+        createDefaultState,
+        normalizeState
+      };
+    })(typeof globalThis !== "undefined" ? globalThis : window);
+  </script>
+
+  <script id="lnh-app">
+    (function () {
+      "use strict";
+      const Core = window.LearnNotHoard;
+
+      function loadState() {
+        try {
+          const raw = window.localStorage.getItem(Core.STORAGE_KEY);
+          if (!raw) return Core.createDefaultState();
+          return Core.normalizeState(JSON.parse(raw));
+        } catch (_err) {
+          return Core.createDefaultState();
+        }
+      }
+
+      function saveState(next) {
+        try {
+          window.localStorage.setItem(Core.STORAGE_KEY, JSON.stringify(next));
+        } catch (_err) {
+          // Ignore quota/private-mode storage errors cleanly
+        }
+      }
+
+      let state = loadState();
+      let timer = Core.createTimerState("practice");
+      let timerInterval = null;
+
+      const els = {
+        summaryDiagPill: document.getElementById("summary-diag-pill"),
+        summaryMatCount: document.getElementById("summary-mat-count"),
+        summaryRatio: document.getElementById("summary-ratio"),
+        summaryMinutes: document.getElementById("summary-minutes"),
+
+        diagQuestions: document.getElementById("diag-questions"),
+        diagVerdict: document.getElementById("diag-verdict"),
+        btnClearDiag: document.getElementById("btn-clear-diag"),
+
+        matCapPill: document.getElementById("mat-cap-pill"),
+        inputDeliverable: document.getElementById("input-deliverable"),
+        inputGoal: document.getElementById("input-goal"),
+        inputFirstStep: document.getElementById("input-first-step"),
+        inputMatTitle: document.getElementById("input-mat-title"),
+        inputMatUrl: document.getElementById("input-mat-url"),
+        btnAddMaterial: document.getElementById("btn-add-material"),
+        matAlert: document.getElementById("mat-alert"),
+        materialList: document.getElementById("material-list"),
+
+        modePractice: document.getElementById("mode-practice"),
+        modePrep: document.getElementById("mode-prep"),
+        timerDisplay: document.getElementById("timer-display"),
+        timerStatus: document.getElementById("timer-status"),
+        btnTimerStart: document.getElementById("btn-timer-start"),
+        btnTimerPause: document.getElementById("btn-timer-pause"),
+        btnTimerReset: document.getElementById("btn-timer-reset"),
+
+        inputPrepMin: document.getElementById("input-prep-min"),
+        inputPracticeMin: document.getElementById("input-practice-min"),
+        inputLogOutput: document.getElementById("input-log-output"),
+        inputLogBlocker: document.getElementById("input-log-blocker"),
+        btnSaveLog: document.getElementById("btn-save-log"),
+        liveRatioPreview: document.getElementById("live-ratio-preview"),
+        logAlert: document.getElementById("log-alert"),
+
+        ratioHealthLabel: document.getElementById("ratio-health-label"),
+        ratioBarFill: document.getElementById("ratio-bar-fill"),
+        ratioDetailText: document.getElementById("ratio-detail-text"),
+        logList: document.getElementById("log-list"),
+
+        btnCopyMd: document.getElementById("btn-copy-md"),
+        btnDownloadMd: document.getElementById("btn-download-md"),
+        mdPreview: document.getElementById("md-preview"),
+        mdPreviewCode: document.getElementById("md-preview-code"),
+        btnCloseMd: document.getElementById("btn-close-md"),
+
+        btnLoadSample: document.getElementById("btn-load-sample"),
+        btnResetAll: document.getElementById("btn-reset-all")
+      };
+
+      function showBanner(el, type, message) {
+        el.className = "alert-banner show " + type;
+        el.textContent = message;
+      }
+
+      function hideBanner(el) {
+        el.className = "alert-banner";
+        el.textContent = "";
+      }
+
+      function renderDiagnostic() {
+        const checkedSet = new Set(state.checkedIds);
+        els.diagQuestions.innerHTML = Core.DIAGNOSTIC_QUESTIONS.map((q) => {
+          const isChecked = checkedSet.has(q.id);
+          return (
+            '<label class="q-item' + (isChecked ? " checked" : "") + '">' +
+              '<input type="checkbox" data-qid="' + Core.escapeHtml(q.id) + '"' + (isChecked ? " checked" : "") + " />" +
+              '<span class="q-text">' + Core.escapeHtml(q.text) + "</span>" +
+            "</label>"
+          );
+        }).join("");
+
+        const verdict = Core.evaluateDiagnostic(state.checkedIds);
+        els.diagVerdict.className = "verdict-box " + verdict.level;
+        els.diagVerdict.innerHTML =
+          '<div class="verdict-head">' +
+            "<span>" + Core.escapeHtml(verdict.label) + "</span>" +
+            "<span>命中 " + verdict.score + " / " + verdict.max + "</span>" +
+          "</div>" +
+          "<div>" + Core.escapeHtml(verdict.headline) + "</div>" +
+          '<div class="verdict-action"><strong>强制止损动作：</strong>' + Core.escapeHtml(verdict.stopLossAction) + "</div>";
+
+        els.summaryDiagPill.className = "pill " + verdict.level;
+        els.summaryDiagPill.textContent = verdict.label;
+      }
+
+      function renderBattlefield() {
+        if (els.inputDeliverable.value !== state.deliverable) els.inputDeliverable.value = state.deliverable;
+        if (els.inputGoal.value !== state.goal) els.inputGoal.value = state.goal;
+        if (els.inputFirstStep.value !== state.firstStep) els.inputFirstStep.value = state.firstStep;
+
+        const count = state.materials.length;
+        const atCap = count >= Core.MAX_MATERIALS;
+        els.summaryMatCount.textContent = count + " / " + Core.MAX_MATERIALS;
+        els.matCapPill.textContent = count + " / " + Core.MAX_MATERIALS + (atCap ? " · 已封顶" : " 份");
+        els.matCapPill.className = "pill " + (atCap ? "red" : count > 0 ? "green" : "neutral");
+
+        if (count === 0) {
+          els.materialList.innerHTML =
+            '<li class="empty-hint">当前未锁任何资料。写好上面的「15 分钟最小产出」后，最多添加 3 份立刻用得上的材料。</li>';
+        } else {
+          els.materialList.innerHTML = state.materials.map((m, idx) => {
+            const urlHtml = m.url
+              ? '<div><a class="material-link" href="' + Core.escapeHtml(m.url) + '" target="_blank" rel="noopener noreferrer">' + Core.escapeHtml(m.url) + "</a></div>"
+              : "";
+            return (
+              '<li class="material-item">' +
+                "<div>" +
+                  '<span class="material-index">#0' + (idx + 1) + "</span>" +
+                  "<strong>" + Core.escapeHtml(m.title) + "</strong>" +
+                  urlHtml +
+                "</div>" +
+                '<button type="button" class="danger-ghost" data-remove-mat="' + Core.escapeHtml(m.id) + '">移除</button>' +
+              "</li>"
+            );
+          }).join("");
+        }
+      }
+
+      function renderTimer() {
+        els.timerDisplay.textContent = Core.formatSeconds(timer.remainingSec);
+        els.modePractice.classList.toggle("active", timer.mode === "practice");
+        els.modePrep.classList.toggle("active", timer.mode === "prep");
+        els.modePractice.setAttribute("aria-selected", String(timer.mode === "practice"));
+        els.modePrep.setAttribute("aria-selected", String(timer.mode === "prep"));
+
+        els.btnTimerStart.disabled = timer.status === "running";
+        els.btnTimerPause.disabled = timer.status !== "running";
+
+        const statusMap = {
+          idle: timer.mode === "practice" ? "就绪 · 先动手卡住，再翻资料" : "就绪 · 10 分钟内定死 ≤3 份资料",
+          running: timer.mode === "practice" ? "实战进行中 · 专注产出，禁止逛资料" : "限时筹备中 · 到点立刻切实战",
+          paused: "已暂停 · 可继续或直接记账",
+          completed: timer.mode === "practice" ? "25 分钟实战完成！立刻在右侧记录真实产出" : "10 分钟筹备封顶！立刻停手并切入实战输出"
+        };
+        els.timerStatus.textContent = statusMap[timer.status] || "";
+      }
+
+      function renderLiveRatioPreview() {
+        const calc = Core.calculateLearningRatio(els.inputPrepMin.value, els.inputPracticeMin.value);
+        if (!calc.ok) {
+          els.liveRatioPreview.className = "pill red";
+          els.liveRatioPreview.textContent = "耗时无效";
+          return;
+        }
+        const cls = calc.level === "empty" ? "neutral" : calc.level;
+        els.liveRatioPreview.className = "pill " + cls;
+        els.liveRatioPreview.textContent = "本次真实学习占比：" + calc.ratio + "%";
+      }
+
+      function renderLogs() {
+        const stats = Core.computeAggregateStats(state.logs);
+        els.summaryRatio.textContent = stats.ratio + "%";
+        els.summaryMinutes.textContent = stats.totalPractice + "m / " + stats.totalPrep + "m";
+
+        els.ratioHealthLabel.textContent = stats.sessionCount === 0
+          ? "尚无记录"
+          : stats.ratio + "% · " + stats.label;
+        els.ratioBarFill.style.width = Math.min(100, Math.max(0, stats.ratio)) + "%";
+        els.ratioBarFill.className = "ratio-bar-fill " + (stats.level === "yellow" || stats.level === "red" ? stats.level : "");
+        els.ratioDetailText.textContent = stats.sessionCount === 0
+          ? "记录第 1 次实战后开始统计「筹备分钟 vs 实战分钟」。"
+          : "累计 " + stats.sessionCount + " 次复盘 · 实战 " + stats.totalPractice + " 分钟 vs 筹备 " + stats.totalPrep + " 分钟。";
+
+        if (state.logs.length === 0) {
+          els.logList.innerHTML =
+            '<div class="empty-hint">暂无实战复盘记录。完成一次 25 分钟输出后，把真实可验证产出写进这里。</div>';
+        } else {
+          els.logList.innerHTML = state.logs.map((log) => {
+            const blockerHtml = log.blocker
+              ? '<div class="log-blocker"><strong>暴露卡点：</strong>' + Core.escapeHtml(log.blocker) + "</div>"
+              : "";
+            const timeLabel = log.createdAt ? log.createdAt.replace("T", " ").slice(0, 16) : "";
+            return (
+              '<article class="log-item">' +
+                '<div class="log-head">' +
+                  "<span>" + Core.escapeHtml(timeLabel) + " · 实战 " + log.practiceMinutes + "m / 筹备 " + log.prepMinutes + "m</span>" +
+                  '<div class="btn-row">' +
+                    '<span class="pill ' + Core.escapeHtml(log.level) + '">占比 ' + log.ratio + "%</span>" +
+                    '<button type="button" class="danger-ghost" data-remove-log="' + Core.escapeHtml(log.id) + '">删除</button>' +
+                  "</div>" +
+                "</div>" +
+                '<div class="log-output">' + Core.escapeHtml(log.output) + "</div>" +
+                blockerHtml +
+              "</article>"
+            );
+          }).join("");
+        }
+      }
+
+      function renderAll() {
+        renderDiagnostic();
+        renderBattlefield();
+        renderTimer();
+        renderLiveRatioPreview();
+        renderLogs();
+      }
+
+      function stopInterval() {
+        if (timerInterval !== null) {
+          clearInterval(timerInterval);
+          timerInterval = null;
+        }
+      }
+
+      // Events: Module A
+      els.diagQuestions.addEventListener("change", (ev) => {
+        const target = ev.target;
+        if (!target || !target.dataset || !target.dataset.qid) return;
+        const qid = target.dataset.qid;
+        const set = new Set(state.checkedIds);
+        if (target.checked) set.add(qid);
+        else set.delete(qid);
+        state.checkedIds = Array.from(set);
+        saveState(state);
+        renderDiagnostic();
+      });
+
+      els.btnClearDiag.addEventListener("click", () => {
+        state.checkedIds = [];
+        saveState(state);
+        renderDiagnostic();
+      });
+
+      // Events: Module B
+      function syncBattlefieldInputs() {
+        state.deliverable = els.inputDeliverable.value.slice(0, 200);
+        state.goal = els.inputGoal.value.slice(0, 140);
+        state.firstStep = els.inputFirstStep.value.slice(0, 160);
+        saveState(state);
+      }
+
+      els.inputDeliverable.addEventListener("input", syncBattlefieldInputs);
+      els.inputGoal.addEventListener("input", syncBattlefieldInputs);
+      els.inputFirstStep.addEventListener("input", syncBattlefieldInputs);
+
+      els.btnAddMaterial.addEventListener("click", () => {
+        const res = Core.addMaterial(state.materials, {
+          title: els.inputMatTitle.value,
+          url: els.inputMatUrl.value
+        });
+        if (!res.ok) {
+          showBanner(els.matAlert, "error", res.error);
+          return;
+        }
+        hideBanner(els.matAlert);
+        state.materials = res.materials;
+        els.inputMatTitle.value = "";
+        els.inputMatUrl.value = "";
+        saveState(state);
+        renderBattlefield();
+      });
+
+      els.materialList.addEventListener("click", (ev) => {
+        const btn = ev.target.closest("[data-remove-mat]");
+        if (!btn) return;
+        state.materials = Core.removeMaterial(state.materials, btn.dataset.removeMat);
+        hideBanner(els.matAlert);
+        saveState(state);
+        renderBattlefield();
+      });
+
+      // Events: Module C Timer
+      function switchTimerMode(mode) {
+        stopInterval();
+        timer = Core.resetTimer(timer, mode);
+        renderTimer();
+      }
+
+      els.modePractice.addEventListener("click", () => switchTimerMode("practice"));
+      els.modePrep.addEventListener("click", () => switchTimerMode("prep"));
+
+      els.btnTimerStart.addEventListener("click", () => {
+        if (timer.status === "running") return;
+        timer = Core.startTimer(timer);
+        renderTimer();
+        stopInterval();
+        timerInterval = setInterval(() => {
+          timer = Core.tickTimer(timer, 1);
+          renderTimer();
+          if (timer.status === "completed") {
+            stopInterval();
+            if (timer.mode === "practice") {
+              els.inputPracticeMin.value = String(Math.round(timer.durationSec / 60));
+            } else {
+              els.inputPrepMin.value = String(Math.round(timer.durationSec / 60));
+            }
+            renderLiveRatioPreview();
+          }
+        }, 1000);
+      });
+
+      els.btnTimerPause.addEventListener("click", () => {
+        stopInterval();
+        timer = Core.pauseTimer(timer);
+        renderTimer();
+      });
+
+      els.btnTimerReset.addEventListener("click", () => {
+        stopInterval();
+        timer = Core.resetTimer(timer);
+        renderTimer();
+      });
+
+      els.inputPrepMin.addEventListener("input", renderLiveRatioPreview);
+      els.inputPracticeMin.addEventListener("input", renderLiveRatioPreview);
+
+      els.btnSaveLog.addEventListener("click", () => {
+        const res = Core.addSessionLog(state.logs, {
+          prepMinutes: els.inputPrepMin.value,
+          practiceMinutes: els.inputPracticeMin.value,
+          output: els.inputLogOutput.value,
+          blocker: els.inputLogBlocker.value,
+          goal: state.goal,
+          deliverable: state.deliverable
+        });
+        if (!res.ok) {
+          showBanner(els.logAlert, "error", res.error);
+          return;
+        }
+        state.logs = res.logs;
+        els.inputLogOutput.value = "";
+        els.inputLogBlocker.value = "";
+        saveState(state);
+        showBanner(els.logAlert, "ok", "已记账！本次真实学习占比 " + res.item.ratio + "%。");
+        renderLogs();
+      });
+
+      els.logList.addEventListener("click", (ev) => {
+        const btn = ev.target.closest("[data-remove-log]");
+        if (!btn) return;
+        state.logs = state.logs.filter((l) => l.id !== btn.dataset.removeLog);
+        saveState(state);
+        renderLogs();
+      });
+
+      // Export Markdown
+      els.btnCopyMd.addEventListener("click", async () => {
+        const md = Core.exportMarkdown(state);
+        els.mdPreviewCode.textContent = md;
+        els.mdPreview.classList.add("show");
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          try {
+            await navigator.clipboard.writeText(md);
+            showBanner(els.logAlert, "ok", "Markdown 学习日志已复制到剪贴板，并在下方展开预览。");
+            return;
+          } catch (_err) {
+            // Fallback to preview below
+          }
+        }
+        showBanner(els.logAlert, "ok", "Markdown 学习日志已生成在下方预览区，可直接复制。");
+      });
+
+      els.btnDownloadMd.addEventListener("click", () => {
+        const md = Core.exportMarkdown(state);
+        els.mdPreviewCode.textContent = md;
+        els.mdPreview.classList.add("show");
+        const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "learn-not-hoard-log-" + new Date().toISOString().slice(0, 10) + ".md";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showBanner(els.logAlert, "ok", "已触发 Markdown 日志文件下载。");
+      });
+
+      els.btnCloseMd.addEventListener("click", () => {
+        els.mdPreview.classList.remove("show");
+      });
+
+      // Sample & Reset
+      els.btnLoadSample.addEventListener("click", () => {
+        state = Core.normalizeState({
+          checkedIds: ["q1", "q2"],
+          goal: "搞懂 SQL LEFT JOIN 与 GROUP BY 在业务统计里的真实用法",
+          deliverable: "不看答案，用 SQLite 跑通 3 条含 LEFT JOIN + HAVING 的查询并人工核对结果",
+          firstStep: "先凭记忆直接写第 1 条查询，故意跑出报错或错误行数后再翻文档",
+          materials: [
+            { id: "m1", title: "SQLite 官方 SELECT / JOIN 语法页（只看 JOIN 章节）", url: "https://www.sqlite.org/lang_select.html" },
+            { id: "m2", title: "手头 1 份真实订单 CSV（导入本地 SQLite 练手）", url: "" }
+          ],
+          logs: [
+            {
+              id: "sample_log_1",
+              createdAt: new Date().toISOString(),
+              prepMinutes: 6,
+              practiceMinutes: 25,
+              output: "成功跑通 3 条 LEFT JOIN 查询，验证了把右表条件写在 WHERE 会把 NULL 行误过滤掉",
+              blocker: "多表聚合重复计数问题，下一轮直接用子查询先聚合再 JOIN",
+              goal: "搞懂 SQL LEFT JOIN 与 GROUP BY 在业务统计里的真实用法",
+              deliverable: "不看答案，用 SQLite 跑通 3 条含 LEFT JOIN + HAVING 的查询并人工核对结果"
+            }
+          ]
+        });
+        saveState(state);
+        hideBanner(els.matAlert);
+        hideBanner(els.logAlert);
+        renderAll();
+      });
+
+      els.btnResetAll.addEventListener("click", () => {
+        stopInterval();
+        state = Core.createDefaultState();
+        timer = Core.createTimerState("practice");
+        saveState(state);
+        hideBanner(els.matAlert);
+        hideBanner(els.logAlert);
+        els.mdPreview.classList.remove("show");
+        renderAll();
+      });
+
+      renderAll();
+    })();
+  </script>
+</body>
+</html>
