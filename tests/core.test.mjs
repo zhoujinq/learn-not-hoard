@@ -10,7 +10,7 @@ const htmlPath = path.resolve(__dirname, "../index.html");
 const html = fs.readFileSync(htmlPath, "utf8");
 
 function loadCore() {
-  const match = html.match(/<script id="lnh-core">([\s\S]*?)<\/script>/);
+  const match = html.match(/<script id="core-logic">([\s\S]*?)<\/script>/);
   assert.ok(match, "index.html must contain <script id=\"lnh-core\">");
   const sandbox = { URL, Date, Math, Number, String, Array, Object, Set, JSON };
   sandbox.globalThis = sandbox;
@@ -209,4 +209,353 @@ test("Markdown export escapes table pipes/newlines and normalizes state safely",
   assert.doesNotMatch(md, /javascript:/i);
   assert.ok(md.includes("跑通 A \\| B 换行测试"));
   assert.match(md, /累计真实学习占比：83.3%/);
+});
+
+// ===================== v0.2.0 =====================
+const repoRoot = path.resolve(__dirname, "..");
+
+test("v0.2.0: pure logic lives in <script id=\"core-logic\"> and exports the new API", () => {
+  assert.match(html, /<script id="core-logic">/);
+  for (const fn of [
+    "createBreakerState", "evaluateBreaker", "tickBreaker", "simulateBreaker", "switchBreakerMode",
+    "computeInputOutputRatio", "validateFeynmanCard", "addFeynmanRecord", "parseLoopStorage",
+    "aggregateLast7Days", "renderWeeklyChartSvg", "exportWeeklyMarkdown", "createSampleLoopRecords"
+  ]) {
+    assert.equal(typeof Core[fn], "function", fn + " must be exported");
+  }
+});
+
+test("v0.2.0 Module D: breaker trips exactly when continuous input >= threshold AND zero output", () => {
+  assert.deepEqual([...Core.BREAKER_THRESHOLDS], [5, 10, 15, 20]);
+  assert.equal(Core.DEFAULT_BREAKER_THRESHOLD_MIN, 15);
+  assert.equal(Core.createBreakerState().thresholdMin, 15);
+  assert.equal(Core.createBreakerState(7).thresholdMin, 15, "unsupported threshold falls back to 15");
+  assert.equal(Core.normalizeThresholdMin("5"), 5);
+
+  let b = Core.createBreakerState(15);
+  b = Core.simulateBreaker(b, 14);
+  let ev = Core.evaluateBreaker(b);
+  assert.equal(ev.tripped, false);
+  assert.equal(ev.phase, "warning", "14/15 min of input with zero output is a warning");
+  assert.equal(ev.remainingToTripSec, 60);
+
+  b = Core.simulateBreaker(b, 1);
+  ev = Core.evaluateBreaker(b);
+  assert.equal(b.streakInputSec, 900);
+  assert.equal(ev.tripped, true, "exactly 15:00 continuous input with zero output must trip");
+  assert.equal(ev.phase, "tripped");
+
+  // threshold 5 for quick tests
+  let b5 = Core.simulateBreaker(Core.createBreakerState(5), 5);
+  assert.equal(Core.evaluateBreaker(b5).tripped, true);
+  let b20 = Core.simulateBreaker(Core.createBreakerState(20), 19);
+  assert.equal(Core.evaluateBreaker(b20).tripped, false);
+  b20 = Core.setBreakerThreshold(b20, 15);
+  assert.equal(Core.evaluateBreaker(b20).tripped, true, "lowering threshold to 15 trips an existing 19 min streak");
+
+  // tick only advances while running
+  let idle = Core.createBreakerState(5);
+  assert.equal(Core.tickBreaker(idle, 600).inputSec, 0);
+  let running = Core.startBreaker(Core.createBreakerState(5));
+  running = Core.tickBreaker(running, 299);
+  assert.equal(Core.evaluateBreaker(running).tripped, false);
+  running = Core.tickBreaker(running, 1);
+  assert.equal(Core.evaluateBreaker(running).tripped, true);
+});
+
+test("v0.2.0 Module D: switching to output mode, >=1 min real output clears the breaker; output blocks later trips", () => {
+  let b = Core.simulateBreaker(Core.createBreakerState(15), 15);
+  assert.equal(Core.evaluateBreaker(b).tripped, true);
+
+  b = Core.switchBreakerMode(b, "output");
+  let ev = Core.evaluateBreaker(b);
+  assert.equal(b.mode, "output");
+  assert.equal(ev.tripped, true, "merely switching mode does not clear the breaker");
+  assert.equal(ev.phase, "awaiting_output");
+
+  assert.equal(b.outputSec, 0, "switching mode alone produces no output");
+
+  b = Core.simulateBreaker(b, 0.5);
+  ev = Core.evaluateBreaker(b);
+  assert.equal(b.outputSec, 30);
+  assert.equal(ev.tripped, false, "real output means no longer zero output, breaker clears");
+  assert.equal(b.streakInputSec, 0);
+
+  // later long input streaks do not trip once the session has output
+  b = Core.switchBreakerMode(b, "input");
+  b = Core.simulateBreaker(b, 30);
+  assert.equal(Core.evaluateBreaker(b).tripped, false);
+  assert.equal(b.inputSec, 15 * 60 + 30 * 60);
+});
+
+test("v0.2.0 Module D: computeInputOutputRatio reports input:output ratio and output share", () => {
+  const zero = Core.computeInputOutputRatio(0, 0);
+  assert.equal(zero.ratioLabel, "—");
+  assert.equal(zero.outputShare, 0);
+
+  const noOut = Core.computeInputOutputRatio(900, 0);
+  assert.equal(noOut.ratio, null);
+  assert.equal(noOut.ratioLabel, "∞");
+  assert.equal(noOut.outputShare, 0);
+  assert.equal(noOut.level, "red");
+
+  const r = Core.computeInputOutputRatio(600, 900);
+  assert.equal(r.ratio, 0.67);
+  assert.equal(r.ratioLabel, "0.67 : 1");
+  assert.equal(r.outputShare, 60);
+  assert.equal(r.level, "green");
+
+  assert.equal(Core.computeInputOutputRatio(600, 400).outputShare, 40);
+  assert.equal(Core.computeInputOutputRatio(600, 400).level, "yellow");
+  assert.equal(Core.computeInputOutputRatio(800, 200).level, "red");
+  assert.equal(Core.computeInputOutputRatio(-1, 2).ok, false);
+
+  assert.deepEqual({ ...Core.breakerMinutes({ inputSec: 930, outputSec: 615 }) }, { inputMinutes: 15.5, outputMinutes: 10.3 });
+  assert.equal(Core.formatClock(900), "15:00");
+  assert.equal(Core.formatClock(65), "1:05");
+});
+
+const GOOD_CARD = {
+  mechanism: "LEFT JOIN 保留左表全部行，右表没有匹配时补 NULL；把右表条件写进 WHERE 会删掉这些 NULL 行。",
+  counterexample: "反例：想保留没有订单的用户时，把订单状态写在 WHERE 里，结果退化成 INNER JOIN。",
+  exercise: "手写 3 条 LEFT JOIN 查询，分别把右表条件放在 ON 和 WHERE，对比返回行数。"
+};
+
+test("v0.2.0 Module E: Feynman 3-question validation rejects empty, short, perfunctory, repetitive, copy-paste and duplicate answers", () => {
+  const good = Core.validateFeynmanCard(GOOD_CARD);
+  assert.equal(good.valid, true);
+  assert.equal(good.passed, 3);
+
+  assert.equal(Core.validateFeynmanCard({}).passed, 0);
+  assert.equal(Core.validateFeynmanCard({ ...GOOD_CARD, exercise: "" }).valid, false);
+  assert.equal(Core.validateFeynmanCard({ ...GOOD_CARD, exercise: "" }).passed, 2);
+
+  const short = Core.validateFeynmanAnswer("左连接保留左表", "mechanism");
+  assert.equal(short.ok, false);
+  assert.equal(short.code, "TOO_SHORT");
+
+  assert.equal(Core.validateFeynmanAnswer("懂了。", "mechanism").code, "PERFUNCTORY");
+  assert.equal(Core.validateFeynmanAnswer("OK", "exercise").code, "PERFUNCTORY");
+  assert.equal(Core.validateFeynmanAnswer("哈哈哈哈哈哈哈哈哈哈哈哈", "mechanism").code, "REPETITIVE");
+  assert.equal(Core.validateFeynmanAnswer("摘自官方文档：LEFT JOIN 返回左表中的所有行，即使右表中没有匹配。", "mechanism").code, "COPY_PASTE");
+  assert.equal(Core.validateFeynmanAnswer("“LEFT JOIN 返回左表中的所有行，即使右表中没有匹配的行。”", "mechanism").code, "COPY_PASTE");
+
+  const dup = Core.validateFeynmanCard({ mechanism: GOOD_CARD.mechanism, counterexample: GOOD_CARD.mechanism, exercise: GOOD_CARD.mechanism });
+  assert.equal(dup.valid, false);
+  assert.equal(dup.results.mechanism.code, "DUPLICATE");
+
+  // whitespace does not count toward length
+  assert.equal(Core.validateFeynmanAnswer("一 二 三 四 五 六", "mechanism").code, "TOO_SHORT");
+});
+
+test("v0.2.0 Module E: addFeynmanRecord stores structured record; rejects zero output, bad minutes and bad dates", () => {
+  const now = new Date(2026, 11, 22, 10, 0, 0);
+  const res = Core.addFeynmanRecord([], { ...GOOD_CARD, inputMinutes: "10", outputMinutes: "25", topic: "SQL" }, now);
+  assert.equal(res.ok, true);
+  assert.equal(res.record.date, "2026-12-22");
+  assert.equal(res.record.inputMinutes, 10);
+  assert.equal(res.record.outputMinutes, 25);
+  assert.equal(res.record.outputShare, 71.4);
+  assert.equal(res.record.mechanism, GOOD_CARD.mechanism);
+  assert.equal(res.records.length, 1);
+
+  const incomplete = Core.addFeynmanRecord([], { ...GOOD_CARD, counterexample: "略", outputMinutes: 10 }, now);
+  assert.equal(incomplete.ok, false);
+  assert.equal(incomplete.code, "FEYNMAN_INCOMPLETE");
+  assert.match(incomplete.error, /硬门禁拦截/);
+
+  assert.equal(Core.addFeynmanRecord([], { ...GOOD_CARD, inputMinutes: 20, outputMinutes: 0 }, now).code, "ZERO_OUTPUT");
+  assert.equal(Core.addFeynmanRecord([], { ...GOOD_CARD, inputMinutes: -1, outputMinutes: 5 }, now).code, "INVALID_MINUTES");
+  assert.equal(Core.addFeynmanRecord([], { ...GOOD_CARD, inputMinutes: "abc", outputMinutes: 5 }, now).code, "INVALID_MINUTES");
+  assert.equal(Core.addFeynmanRecord([], { ...GOOD_CARD, outputMinutes: 5, date: "2026-02-30" }, now).code, "INVALID_DATE");
+  assert.equal(Core.addFeynmanRecord([], { ...GOOD_CARD, outputMinutes: 5, date: "2026-12-20" }, now).record.date, "2026-12-20");
+});
+
+test("v0.2.0 persistence: corrupt or tampered loop storage falls back safely", () => {
+  assert.deepEqual([...Core.parseLoopStorage("{not json").records], []);
+  assert.equal(Core.parseLoopStorage("{not json").recovered, true);
+  assert.equal(Core.parseLoopStorage("null").recovered, true);
+  assert.equal(Core.parseLoopStorage(null).recovered, false);
+
+  const tampered = JSON.stringify({
+    records: [
+      { ...GOOD_CARD, id: "ok", date: "2026-12-21", inputMinutes: 5, outputMinutes: 10 },
+      { ...GOOD_CARD, id: "bad-date", date: "yesterday", inputMinutes: 5, outputMinutes: 10 },
+      { ...GOOD_CARD, id: "zero-out", date: "2026-12-21", inputMinutes: 5, outputMinutes: 0 },
+      { ...GOOD_CARD, id: "incomplete", date: "2026-12-21", inputMinutes: 5, outputMinutes: 10, exercise: "" },
+      "garbage",
+      null
+    ],
+    breaker: { mode: "output", status: "running", thresholdMin: 10, inputSec: 120, outputSec: 30, streakInputSec: 500 }
+  });
+  const parsed = Core.parseLoopStorage(tampered);
+  assert.equal(parsed.records.length, 1);
+  assert.equal(parsed.records[0].id, "ok");
+  assert.equal(parsed.breaker.mode, "output");
+  assert.equal(parsed.breaker.status, "paused", "running timer comes back paused after reload");
+  assert.equal(parsed.breaker.thresholdMin, 10);
+  assert.equal(parsed.breaker.streakInputSec, 120, "streak cannot exceed total input");
+
+  const legacyArray = Core.parseLoopStorage(JSON.stringify([{ ...GOOD_CARD, date: "2026-12-21", inputMinutes: 5, outputMinutes: 10 }]));
+  assert.equal(legacyArray.records.length, 1);
+});
+
+test("v0.2.0 Module F: aggregateLast7Days buckets by local date, ignores out-of-window records, computes output share target 60%", () => {
+  const mk = (date, inputMinutes, outputMinutes) => ({ ...GOOD_CARD, date, inputMinutes, outputMinutes });
+  const recs = [
+    mk("2026-12-22", 10, 30),
+    mk("2026-12-22", 5, 5),
+    mk("2026-12-16", 30, 10),
+    mk("2026-12-15", 100, 0 + 100), // one day before window -> ignored
+    mk("2026-12-23", 100, 100) // future -> ignored
+  ];
+  const s = Core.aggregateLast7Days(recs, "2026-12-22");
+  assert.equal(s.days.length, 7);
+  assert.equal(s.startDate, "2026-12-16");
+  assert.equal(s.endDate, "2026-12-22");
+  assert.deepEqual([...s.days.map((d) => d.date)], ["2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20", "2026-12-21", "2026-12-22"]);
+  assert.equal(s.days[6].inputMinutes, 15);
+  assert.equal(s.days[6].outputMinutes, 35);
+  assert.equal(s.days[6].loops, 2);
+  assert.equal(s.days[0].loops, 1);
+  assert.equal(s.days[3].loops, 0);
+  assert.equal(s.totalInput, 45);
+  assert.equal(s.totalOutput, 45);
+  assert.equal(s.totalLoops, 3);
+  assert.equal(s.activeDays, 2);
+  assert.equal(s.outputShare, 50);
+  assert.equal(s.meetsTarget, false);
+  assert.equal(s.level, "yellow");
+
+  const exactly60 = Core.aggregateLast7Days([mk("2026-12-22", 40, 60)], "2026-12-22");
+  assert.equal(exactly60.outputShare, 60);
+  assert.equal(exactly60.meetsTarget, true);
+  assert.equal(exactly60.level, "green");
+
+  const low = Core.aggregateLast7Days([mk("2026-12-22", 80, 20)], "2026-12-22");
+  assert.equal(low.level, "red");
+
+  const empty = Core.aggregateLast7Days([], "2026-12-22");
+  assert.equal(empty.hasData, false);
+  assert.equal(empty.level, "empty");
+  assert.equal(empty.meetsTarget, false);
+
+  // month boundary
+  const mb = Core.aggregateLast7Days([mk("2026-12-31", 1, 1)], "2027-01-02");
+  assert.equal(mb.startDate, "2026-12-27");
+  assert.equal(mb.days[4].loops, 1);
+
+  const samples = Core.createSampleLoopRecords("2026-12-22");
+  assert.equal(samples.length, 6);
+  for (const r of samples) assert.equal(Core.validateFeynmanCard(r).valid, true, "sample records must pass Feynman validation");
+  assert.equal(Core.aggregateLast7Days(samples, "2026-12-22").totalLoops, 6);
+});
+
+test("v0.2.0 Module F: pure SVG chart renders 7 day groups and escapes injected attributes", () => {
+  const s = Core.aggregateLast7Days(Core.createSampleLoopRecords("2026-12-22"), "2026-12-22");
+  const svg = Core.renderWeeklyChartSvg(s);
+  assert.match(svg, /^<svg /);
+  assert.equal((svg.match(/class="bar-input"/g) || []).length, 7);
+  assert.equal((svg.match(/class="bar-output"/g) || []).length, 7);
+  assert.equal((svg.match(/<g data-day=/g) || []).length, 7);
+  assert.doesNotMatch(svg, /<script|onload=|href=/i);
+  assert.doesNotMatch(svg, /NaN/);
+
+  const evil = Core.aggregateLast7Days([], "2026-12-22");
+  evil.days[0].date = '"><script>alert(1)</script>';
+  const evilSvg = Core.renderWeeklyChartSvg(evil);
+  assert.doesNotMatch(evilSvg, /<script>/);
+  assert.match(evilSvg, /&quot;&gt;&lt;script&gt;/);
+
+  const emptySvg = Core.renderWeeklyChartSvg(Core.aggregateLast7Days([], "2026-12-22"));
+  assert.match(emptySvg, /近 7 天暂无费曼闭环记录/);
+});
+
+test("v0.2.0 Module F: weekly Markdown export contains totals, daily table, Feynman answers and escapes pipes", () => {
+  const recs = Core.createSampleLoopRecords("2026-12-22");
+  recs[0] = { ...recs[0], mechanism: "管道 | 与\n换行 " + recs[0].mechanism };
+  const md = Core.exportWeeklyMarkdown(recs, "2026-12-22", "2026-12-22T12:00:00Z");
+  assert.match(md, /近 7 天输入 vs 输出周复盘/);
+  assert.match(md, /统计区间：2026-12-16 至 2026-12-22/);
+  assert.match(md, /7 天总输出占比：62.3%/);
+  assert.match(md, /有效费曼闭环：6 次，覆盖 6 \/ 7 天/);
+  assert.equal((md.match(/^\| 2026-12-\d\d \| 周/gm) || []).length, 7);
+  assert.match(md, /① 核心机制：/);
+  assert.match(md, /② 反例 \/ 边界：/);
+  assert.match(md, /③ 最小练习 \/ 产物：/);
+  assert.ok(md.includes("管道 \\| 与 换行"));
+  assert.match(md, /## 下周动作/);
+
+  const emptyMd = Core.exportWeeklyMarkdown([], "2026-12-22", "x");
+  assert.match(emptyMd, /本周暂无有效费曼闭环记录/);
+});
+
+test("v0.2.0 security: XSS payloads in Feynman answers are escaped when rendered and stored as plain text", () => {
+  const payload = '<img src=x onerror="alert(1)">';
+  const res = Core.addFeynmanRecord([], {
+    mechanism: payload + " 这是一段足够长的机制说明文字用于通过长度校验",
+    counterexample: GOOD_CARD.counterexample,
+    exercise: GOOD_CARD.exercise,
+    outputMinutes: 5
+  }, new Date(2026, 11, 22));
+  assert.equal(res.ok, true);
+  const escaped = Core.escapeHtml(res.record.mechanism);
+  assert.doesNotMatch(escaped, /<img/);
+  assert.match(escaped, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/);
+
+  const app = html.match(/<script id="lnh-v2-app">([\s\S]*?)<\/script>/)[1];
+  assert.match(app, /e\(r\.mechanism\)/);
+  assert.doesNotMatch(app, /innerHTML\s*=\s*[^;]*\.value/, "user input must never be assigned to innerHTML directly");
+});
+
+test("v0.2.0 UI: modules D/E/F controls exist, thresholds 5/10/15/20 selectable, still zero external dependencies", () => {
+  for (const id of [
+    "breaker-mode-input", "breaker-mode-output", "breaker-clock", "btn-breaker-step1", "btn-breaker-step5", "btn-breaker-demo",
+    "breaker-threshold", "btn-breaker-to-output", "breaker-alert", "btn-breaker-to-feynman",
+    "feynman-mechanism", "feynman-counterexample", "feynman-exercise", "btn-save-feynman", "btn-load-feynman-sample",
+    "week-chart", "btn-copy-week-md", "btn-download-week-md"
+  ]) {
+    assert.match(html, new RegExp('id="' + id + '"'), "missing #" + id);
+  }
+  const sel = html.match(/<select id="breaker-threshold">([\s\S]*?)<\/select>/)[1];
+  assert.deepEqual([...sel.matchAll(/value="(\d+)"/g)].map((m) => Number(m[1])), [5, 10, 15, 20]);
+  assert.match(sel, /value="15" selected/);
+  assert.doesNotMatch(html, /<script[^>]+src=/i);
+  assert.doesNotMatch(html, /<link[^>]+href="(?!data:)/i);
+  assert.doesNotMatch(html, /@import|url\(\s*['"]?https?:/i);
+  assert.doesNotMatch(html, /<(img|iframe|audio|video|source)[^>]+src="https?:/i);
+});
+
+test("v0.2.0 privacy scan: repository contains only generic anonymous examples", () => {
+  const files = [];
+  const walk = (dir) => {
+    for (const name of fs.readdirSync(dir)) {
+      if (name === ".git" || name === "node_modules") continue;
+      const p = path.join(dir, name);
+      if (fs.statSync(p).isDirectory()) walk(p);
+      else files.push(p);
+    }
+  };
+  walk(repoRoot);
+  assert.ok(files.length >= 5);
+  const bs = String.fromCharCode(92);
+  const patterns = [
+    [new RegExp("gavin" + "zhou", "i"), "local username"],
+    [new RegExp("[A-Z]:" + bs + bs + "(Users|" + "私人" + "资料)"), "Windows personal path"],
+    [new RegExp("/" + "Users" + "/[a-z]", "i"), "macOS personal path"],
+    [new RegExp("/" + "home" + "/box"), "box path"],
+    [/[\w.+-]+@(gmail|qq|outlook|163|126|hotmail)\.[a-z]+/i, "personal email"],
+    [/(?<!\d)1[3-9]\d{9}(?!\d)/, "CN mobile number"],
+    [/\b\d{4}-\d{4}-\d{4}\b/, "payment profile id"],
+    [new RegExp(["娜" + "娜", "陈" + "医生", "天" + "书", "周" + "锦全", "豆" + "包", "星" + "尘", "TP-" + "Link", "醴" + "陵", "马来" + "西亚", "蒋" + "老师"].join("|"), "i"), "private name or context"],
+    [new RegExp("WeChat" + "Bridge|Fl" + "Clash", "i"), "private tooling"]
+  ];
+  const hits = [];
+  for (const f of files) {
+    const text = fs.readFileSync(f, "utf8");
+    for (const [re, label] of patterns) {
+      if (re.test(text)) hits.push(path.relative(repoRoot, f) + ": " + label);
+    }
+  }
+  assert.deepEqual(hits, []);
 });

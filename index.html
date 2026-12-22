@@ -138,6 +138,7 @@
     }
 
     section.card {
+      min-width: 0;
       background: var(--paper);
       border: 1px solid var(--border);
       border-radius: var(--radius);
@@ -471,6 +472,8 @@
 
     .mode-switch {
       display: inline-flex;
+      max-width: 100%;
+      flex-wrap: wrap;
       border: 1px solid var(--border-strong);
       border-radius: 8px;
       overflow: hidden;
@@ -598,6 +601,238 @@
       flex-wrap: wrap;
       justify-content: space-between;
       gap: 10px;
+    }
+
+    /* ===== v0.2.0: Modules D / E / F ===== */
+    select {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      background: #ffffff;
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 14px;
+    }
+
+    .breaker-layout {
+      display: grid;
+      grid-template-columns: minmax(260px, 360px) 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    .breaker-panel {
+      background: var(--paper-alt);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      text-align: center;
+      transition: background 0.2s ease, border-color 0.2s ease;
+    }
+
+    .breaker-panel.mode-output { background: var(--green-bg); border-color: var(--green-border); }
+    .breaker-panel.tripped {
+      background: var(--red-bg);
+      border-color: var(--red);
+      box-shadow: 0 0 0 3px rgba(166, 38, 27, 0.18);
+      animation: breaker-pulse 1.2s ease-in-out infinite;
+    }
+
+    @keyframes breaker-pulse {
+      0%, 100% { box-shadow: 0 0 0 3px rgba(166, 38, 27, 0.18); }
+      50% { box-shadow: 0 0 0 7px rgba(166, 38, 27, 0.08); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .breaker-panel.tripped { animation: none; }
+    }
+
+    .breaker-mode-label {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--ink-muted);
+      margin-top: 12px;
+      letter-spacing: 0.04em;
+    }
+
+    .breaker-clock {
+      font-family: var(--font-mono);
+      font-size: 46px;
+      font-weight: 700;
+      line-height: 1.1;
+      margin: 4px 0 10px;
+      color: var(--ink);
+    }
+
+    .breaker-panel.tripped .breaker-clock { color: var(--red); }
+    .breaker-panel.mode-output .breaker-clock { color: var(--green); }
+
+    .breaker-metrics {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .breaker-metric {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      background: #fffefb;
+    }
+
+    .breaker-metric .k { font-size: 12px; color: var(--ink-muted); font-weight: 700; }
+    .breaker-metric .v { font-family: var(--font-mono); font-size: 20px; font-weight: 700; margin-top: 2px; }
+
+    .breaker-alert {
+      display: none;
+      border: 2px solid var(--red);
+      background: var(--red-bg);
+      color: var(--red);
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-bottom: 12px;
+    }
+
+    .breaker-alert.show { display: block; }
+    .breaker-alert h3 { margin: 0 0 6px; font-size: 16px; font-family: var(--font-serif); }
+    .breaker-alert p { margin: 0 0 10px; font-size: 13.5px; line-height: 1.6; }
+
+    .breaker-status-line {
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 13.5px;
+      font-weight: 600;
+      margin-bottom: 12px;
+      border: 1px solid var(--border);
+      background: var(--paper-alt);
+    }
+
+    .breaker-status-line.green { background: var(--green-bg); color: var(--green); border-color: var(--green-border); }
+    .breaker-status-line.yellow { background: var(--yellow-bg); color: var(--yellow); border-color: var(--yellow-border); }
+    .breaker-status-line.red { background: var(--red-bg); color: var(--red); border-color: var(--red-border); }
+
+    .demo-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      padding-top: 10px;
+      border-top: 1px dashed var(--border-strong);
+      margin-top: 10px;
+      font-size: 12.5px;
+      color: var(--ink-muted);
+    }
+
+    .demo-row button { padding: 6px 11px; font-size: 12.5px; }
+
+    .feynman-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+
+    .feynman-q {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      background: #fffefb;
+    }
+
+    .feynman-q.pass { border-color: var(--green-border); background: var(--green-bg); }
+    .feynman-q.fail { border-color: var(--red-border); background: var(--red-bg); }
+
+    .feynman-q label { display: block; font-weight: 700; font-size: 13.5px; margin-bottom: 6px; }
+    .feynman-q .q-hint { font-weight: 500; color: var(--ink-muted); font-size: 12px; margin-left: 4px; }
+
+    .feynman-feedback {
+      margin-top: 6px;
+      font-size: 12.5px;
+      color: var(--ink-muted);
+      min-height: 18px;
+    }
+
+    .feynman-q.pass .feynman-feedback { color: var(--green); font-weight: 600; }
+    .feynman-q.fail .feynman-feedback { color: var(--red); font-weight: 600; }
+
+    .score-dots { display: inline-flex; gap: 6px; vertical-align: middle; margin-right: 6px; }
+    .score-dots i { width: 12px; height: 12px; border-radius: 50%; background: var(--border-strong); display: inline-block; }
+    .score-dots i.on { background: var(--green); }
+
+    .week-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.6fr) minmax(240px, 1fr);
+      gap: 18px;
+      align-items: start;
+    }
+
+    .chart-box {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: #fffefb;
+      padding: 10px;
+      overflow: hidden;
+    }
+
+    .chart-box svg { display: block; width: 100%; height: auto; }
+
+    .week-side { display: grid; gap: 10px; }
+
+    .week-kpi {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      background: var(--paper-alt);
+    }
+
+    .week-kpi .k { font-size: 12px; color: var(--ink-muted); font-weight: 700; }
+    .week-kpi .v { font-family: var(--font-mono); font-size: 24px; font-weight: 700; margin-top: 2px; }
+    .week-kpi.green { background: var(--green-bg); border-color: var(--green-border); color: var(--green); }
+    .week-kpi.yellow { background: var(--yellow-bg); border-color: var(--yellow-border); color: var(--yellow); }
+    .week-kpi.red { background: var(--red-bg); border-color: var(--red-border); color: var(--red); }
+
+    .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12.5px; color: var(--ink-muted); margin-top: 8px; }
+    .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+    .legend .lg-input::before { background: #c9a27a; }
+    .legend .lg-output::before { background: #245c43; }
+    .legend .lg-loop::before { background: #b84a27; border-radius: 50%; }
+
+    .week-table-wrap { overflow-x: auto; margin-top: 12px; }
+    .week-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    .week-table th, .week-table td { border-bottom: 1px solid var(--border); padding: 6px 8px; text-align: right; white-space: nowrap; }
+    .week-table th:first-child, .week-table td:first-child { text-align: left; }
+    .week-table th { color: var(--ink-muted); font-weight: 700; }
+
+    .feynman-record {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      background: #fffefb;
+      font-size: 13px;
+    }
+
+    .feynman-record .log-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 12.5px; color: var(--ink-muted); }
+    .feynman-record ol { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 4px; }
+    .record-list { display: grid; gap: 10px; margin-top: 12px; }
+
+    .v2-tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #fff;
+      margin-left: 6px;
+      vertical-align: middle;
+    }
+
+    .breaker-layout > *, .week-layout > * { min-width: 0; }
+
+    @media (max-width: 820px) {
+      .breaker-layout, .week-layout { grid-template-columns: 1fr; }
+      .breaker-clock { font-size: 40px; }
     }
   </style>
 </head>
@@ -765,15 +1000,200 @@
           <pre id="md-preview-code"></pre>
         </div>
       </section>
+
+      <!-- Module D (v0.2.0) -->
+      <section class="card" aria-labelledby="mod-d-title">
+        <div class="card-header">
+          <div class="card-title-wrap">
+            <span class="module-tag">模块 D</span>
+            <h2 id="mod-d-title">15 分钟输入熔断计时器<span class="v2-tag">v0.2</span></h2>
+          </div>
+          <span id="breaker-pill" class="pill neutral">就绪</span>
+        </div>
+        <p class="card-desc">双态计时：<strong>输入态</strong>（找资料 / 浏览）与 <strong>输出态</strong>（费曼复述 / 写代码 / 做题）。硬门禁：连续输入达到阈值且本次零输出，立刻熔断，逼你切进输出态。只点切换还不算解除，切到输出态并真正开始产出后，熔断才解除。</p>
+
+        <div class="breaker-layout">
+          <div id="breaker-panel" class="breaker-panel">
+            <div class="mode-switch" role="tablist" aria-label="输入 / 输出双态切换">
+              <button type="button" id="breaker-mode-input" class="active" role="tab" aria-selected="true">输入态 · 找资料 / 浏览</button>
+              <button type="button" id="breaker-mode-output" role="tab" aria-selected="false">输出态 · 复述 / 写码 / 做题</button>
+            </div>
+            <div id="breaker-mode-label" class="breaker-mode-label">当前：输入态 · 连续输入计时</div>
+            <div id="breaker-clock" class="breaker-clock">00:00</div>
+            <div class="btn-row" style="justify-content:center;">
+              <button type="button" id="btn-breaker-start" class="primary">开始</button>
+              <button type="button" id="btn-breaker-pause" disabled>暂停</button>
+              <button type="button" id="btn-breaker-reset">重置本次</button>
+            </div>
+            <div class="demo-row" aria-label="快速演示">
+              <span>快速演示：</span>
+              <button type="button" id="btn-breaker-step1">模拟 +1 分钟</button>
+              <button type="button" id="btn-breaker-step5">模拟 +5 分钟</button>
+              <button type="button" id="btn-breaker-demo">一键演示熔断</button>
+            </div>
+          </div>
+
+          <div>
+            <div class="form-grid" style="margin-bottom:12px;">
+              <div class="field">
+                <label for="breaker-threshold">熔断阈值（连续输入分钟）</label>
+                <select id="breaker-threshold">
+                  <option value="5">5 分钟（快速测试）</option>
+                  <option value="10">10 分钟</option>
+                  <option value="15" selected>15 分钟（默认）</option>
+                  <option value="20">20 分钟</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="breaker-topic">本次学习主题（选填，会带入费曼验收卡）</label>
+                <input type="text" id="breaker-topic" maxlength="140" placeholder="例：搞懂 HTTP 缓存里 ETag 与 Last-Modified 的区别" />
+              </div>
+            </div>
+
+            <div class="breaker-metrics" aria-label="本次输入输出统计">
+              <div class="breaker-metric"><div class="k">本次输入</div><div class="v" id="breaker-input-total">0:00</div></div>
+              <div class="breaker-metric"><div class="k">本次输出</div><div class="v" id="breaker-output-total">0:00</div></div>
+              <div class="breaker-metric"><div class="k">输入 / 输出 时间比</div><div class="v" id="breaker-ratio">—</div></div>
+              <div class="breaker-metric"><div class="k">输出占比（目标 ≥ 60%）</div><div class="v" id="breaker-output-share">0%</div></div>
+            </div>
+            <div id="breaker-continuous" style="font-size:12.5px; color:var(--ink-muted); margin-bottom:10px;">连续输入 0:00 / 阈值 15:00</div>
+
+            <div id="breaker-alert" class="breaker-alert" role="alert" aria-live="assertive">
+              <h3>⛔ 熔断触发：连续输入已达阈值，且本次零输出</h3>
+              <p id="breaker-alert-text"></p>
+              <button type="button" id="btn-breaker-to-output" class="primary">一键切换进「输出态」</button>
+            </div>
+            <div id="breaker-status-line" class="breaker-status-line" role="status" aria-live="polite">尚未开始。先在输入态查资料，但别让连续输入超过阈值。</div>
+
+            <div class="btn-row">
+              <button type="button" id="btn-breaker-to-feynman" class="ink">结束本次 → 填费曼三问验收卡</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Module E (v0.2.0) -->
+      <section class="card" aria-labelledby="mod-e-title">
+        <div class="card-header">
+          <div class="card-title-wrap">
+            <span class="module-tag">模块 E</span>
+            <h2 id="mod-e-title">费曼三问输出验收卡<span class="v2-tag">v0.2</span></h2>
+          </div>
+          <div class="btn-row">
+            <span id="feynman-score-pill" class="pill neutral"><span class="score-dots"><i></i><i></i><i></i></span>0 / 3 问通过</span>
+            <button type="button" id="btn-load-feynman-sample">载入示例记录</button>
+          </div>
+        </div>
+        <p class="card-desc">硬门禁：3 问必须全部通过，才算一次<strong>有效学习闭环</strong>。过短、敷衍（「懂了」「略」）、重复字符、三项雷同、照抄原文式摘抄，都会被拦下并提示补全。</p>
+
+        <div class="form-grid" style="margin-bottom:12px;">
+          <div class="field">
+            <label for="feynman-date">日期</label>
+            <input type="date" id="feynman-date" />
+          </div>
+          <div class="field">
+            <label for="feynman-topic">学习主题（选填）</label>
+            <input type="text" id="feynman-topic" maxlength="140" placeholder="例：HTTP 缓存校验机制" />
+          </div>
+          <div class="field">
+            <label for="feynman-input-min">本次输入分钟数</label>
+            <input type="number" id="feynman-input-min" min="0" max="1440" step="0.5" value="0" />
+          </div>
+          <div class="field">
+            <label for="feynman-output-min">本次输出分钟数</label>
+            <input type="number" id="feynman-output-min" min="0" max="1440" step="0.5" value="0" />
+          </div>
+        </div>
+
+        <div class="feynman-grid">
+          <div class="feynman-q" data-fq="mechanism">
+            <label for="feynman-mechanism">① 用自己的话讲清 1 个核心机制<span class="q-hint">禁止复制粘贴式摘抄；写「它为什么这样工作」</span></label>
+            <textarea id="feynman-mechanism" maxlength="600" placeholder="例：浏览器用 ETag 判断缓存是否过期：第一次响应带回 ETag，下次请求带 If-None-Match，服务器比对一致就回 304，不用重传正文。"></textarea>
+            <div class="feynman-feedback" id="feynman-fb-mechanism">待填写</div>
+          </div>
+          <div class="feynman-q" data-fq="counterexample">
+            <label for="feynman-counterexample">② 举 1 个反例或适用边界<span class="q-hint">什么情况下它不成立 / 会出错</span></label>
+            <textarea id="feynman-counterexample" maxlength="600" placeholder="例：内容每次都动态生成、字节略有差异时 ETag 会一直变化，缓存命中率反而下降，这时更适合按版本号命名静态资源。"></textarea>
+            <div class="feynman-feedback" id="feynman-fb-counterexample">待填写</div>
+          </div>
+          <div class="feynman-q" data-fq="exercise">
+            <label for="feynman-exercise">③ 落 1 个最小可执行练习 / 产物<span class="q-hint">今天就能动手做、能被别人检查的东西</span></label>
+            <textarea id="feynman-exercise" maxlength="600" placeholder="例：用 curl -I 请求本地静态服务器两次，第二次带 If-None-Match，截图确认返回 304。"></textarea>
+            <div class="feynman-feedback" id="feynman-fb-exercise">待填写</div>
+          </div>
+        </div>
+
+        <div class="btn-row" style="margin-top:12px;">
+          <button type="button" id="btn-save-feynman" class="primary">提交验收 · 记录本次闭环</button>
+          <span id="feynman-count-label" style="font-size:12.5px; color:var(--ink-muted);">已记录 0 条有效闭环</span>
+        </div>
+        <div id="feynman-alert" class="alert-banner" style="margin-top:10px;" role="alert"></div>
+
+        <div id="feynman-record-list" class="record-list"></div>
+      </section>
+
+      <!-- Module F (v0.2.0) -->
+      <section class="card" aria-labelledby="mod-f-title">
+        <div class="card-header">
+          <div class="card-title-wrap">
+            <span class="module-tag">模块 F</span>
+            <h2 id="mod-f-title">近 7 天输入 vs 输出对比<span class="v2-tag">v0.2</span></h2>
+          </div>
+          <div class="btn-row">
+            <button type="button" id="btn-copy-week-md">复制周复盘 Markdown</button>
+            <button type="button" id="btn-download-week-md" class="ink">下载周复盘 .md</button>
+          </div>
+        </div>
+        <p class="card-desc">只统计费曼三问验收卡里的记录。每天一组柱：输入分钟 vs 输出分钟；柱顶圆点是当天有效费曼闭环次数。7 天总输出占比目标 <strong>≥ 60%</strong>。</p>
+
+        <div class="week-layout">
+          <div>
+            <div class="chart-box" id="week-chart"></div>
+            <div class="legend">
+              <span class="lg-input">输入分钟</span>
+              <span class="lg-output">输出分钟</span>
+              <span class="lg-loop">有效费曼闭环次数</span>
+            </div>
+            <div class="week-table-wrap">
+              <table class="week-table" id="week-table" aria-label="近 7 天每日输入输出明细"></table>
+            </div>
+          </div>
+          <div class="week-side">
+            <div class="week-kpi" id="week-share-kpi">
+              <div class="k">7 天总输出占比（目标 ≥ 60%）</div>
+              <div class="v" id="week-output-share">0%</div>
+              <div id="week-share-label" style="font-size:12.5px; margin-top:2px;">尚无记录</div>
+            </div>
+            <div class="week-kpi">
+              <div class="k">7 天输入 / 输出 分钟</div>
+              <div class="v" id="week-minutes">0 / 0</div>
+            </div>
+            <div class="week-kpi">
+              <div class="k">7 天有效费曼闭环</div>
+              <div class="v" id="week-loops">0 次</div>
+              <div id="week-days-active" style="font-size:12.5px; margin-top:2px; color:var(--ink-muted);">有闭环的天数：0 / 7</div>
+            </div>
+            <div id="week-advice" class="breaker-status-line">先提交第 1 张费曼三问验收卡，这里会开始统计。</div>
+          </div>
+        </div>
+
+        <div id="week-md-preview" class="md-preview">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <strong style="font-size:13px;">Markdown 周复盘预览</strong>
+            <button type="button" id="btn-close-week-md" style="padding:4px 10px; font-size:12px;">收起</button>
+          </div>
+          <pre id="week-md-preview-code"></pre>
+        </div>
+      </section>
     </main>
 
     <footer>
       <span>Learn, Not Hoard · 纯本地离线运行，零外部依赖，数据保存在浏览器 localStorage</span>
-      <span>五条铁律：资料 ≤ 3 份 · 先交最小产出 · 筹备 ≤ 10 分钟 · 1 消费 = 1 验证 · 禁止无目标建目录</span>
+      <span>五条铁律：资料 ≤ 3 份 · 先交最小产出 · 筹备 ≤ 10 分钟 · 1 消费 = 1 验证 · 禁止无目标建目录 · v0.2：连续输入 ≥ 阈值且零输出即熔断 · 费曼三问全过才算闭环 · 7 天输出占比 ≥ 60%</span>
     </footer>
   </div>
 
-  <script id="lnh-core">
+  <script id="core-logic">
     (function (root) {
       "use strict";
 
@@ -1223,6 +1643,574 @@
         };
       }
 
+
+      // ===================== v0.2.0 pure logic =====================
+      const LOOP_STORAGE_KEY = "learn_not_hoard_loops_v2";
+      const BREAKER_THRESHOLDS = [5, 10, 15, 20];
+      const DEFAULT_BREAKER_THRESHOLD_MIN = 15;
+      const OUTPUT_SHARE_TARGET = 60;
+      const FEYNMAN_MIN_CHARS = 12;
+      const FEYNMAN_QUESTIONS = [
+        { key: "mechanism", label: "① 用自己的话讲清 1 个核心机制" },
+        { key: "counterexample", label: "② 举 1 个反例或适用边界" },
+        { key: "exercise", label: "③ 落 1 个最小可执行练习/产物" }
+      ];
+      const PERFUNCTORY_ANSWERS = new Set([
+        "懂了", "明白了", "知道了", "会了", "学会了", "略", "无", "没有", "同上", "不知道", "差不多", "ok", "okay",
+        "yes", "是", "对", "好", "好的", "已掌握", "已理解", "理解了", "掌握了", "看过了", "看完了", "略略略"
+      ]);
+
+      function round1(n) {
+        return Math.round(n * 10) / 10;
+      }
+
+      function formatClock(totalSec) {
+        const safe = Math.max(0, Math.floor(Number.isFinite(totalSec) ? totalSec : 0));
+        const m = Math.floor(safe / 60);
+        const s = safe % 60;
+        return m + ":" + String(s).padStart(2, "0");
+      }
+
+      function normalizeThresholdMin(value) {
+        const n = Number(value);
+        return BREAKER_THRESHOLDS.indexOf(n) >= 0 ? n : DEFAULT_BREAKER_THRESHOLD_MIN;
+      }
+
+      function createBreakerState(thresholdMin) {
+        return {
+          mode: "input",
+          status: "idle",
+          thresholdMin: normalizeThresholdMin(thresholdMin),
+          inputSec: 0,
+          outputSec: 0,
+          streakInputSec: 0
+        };
+      }
+
+      function normalizeBreakerState(raw) {
+        const base = createBreakerState(raw && raw.thresholdMin);
+        if (!raw || typeof raw !== "object") return base;
+        const num = (v) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.floor(Number(v)) : 0);
+        base.mode = raw.mode === "output" ? "output" : "input";
+        // A running timer never resumes by itself after reload; it comes back paused.
+        base.status = raw.status === "running" || raw.status === "paused" ? "paused" : "idle";
+        base.inputSec = num(raw.inputSec);
+        base.outputSec = num(raw.outputSec);
+        base.streakInputSec = Math.min(num(raw.streakInputSec), base.inputSec);
+        return base;
+      }
+
+      function computeInputOutputRatio(inputSec, outputSec) {
+        const input = Number(inputSec);
+        const output = Number(outputSec);
+        if (!Number.isFinite(input) || !Number.isFinite(output) || input < 0 || output < 0) {
+          return { ok: false, inputSec: 0, outputSec: 0, ratio: null, ratioLabel: "—", outputShare: 0, inputShare: 0, level: "empty" };
+        }
+        const total = input + output;
+        if (total === 0) {
+          return { ok: true, inputSec: input, outputSec: output, ratio: null, ratioLabel: "—", outputShare: 0, inputShare: 0, level: "empty" };
+        }
+        const outputShare = round1((output / total) * 100);
+        const inputShare = round1((input / total) * 100);
+        let ratio = null;
+        let ratioLabel = "∞";
+        if (output > 0) {
+          ratio = Math.round((input / output) * 100) / 100;
+          ratioLabel = ratio.toFixed(2) + " : 1";
+        }
+        let level = "red";
+        if (outputShare >= OUTPUT_SHARE_TARGET) level = "green";
+        else if (outputShare >= 40) level = "yellow";
+        return { ok: true, inputSec: input, outputSec: output, ratio, ratioLabel, outputShare, inputShare, level };
+      }
+
+      // Hard gate: continuous input reached the threshold AND this session has zero output.
+      function evaluateBreaker(state) {
+        const s = state && typeof state === "object" ? state : createBreakerState();
+        const thresholdMin = normalizeThresholdMin(s.thresholdMin);
+        const thresholdSec = thresholdMin * 60;
+        const streak = Number(s.streakInputSec) || 0;
+        const outputSec = Number(s.outputSec) || 0;
+        const zeroOutput = outputSec <= 0;
+        const tripped = streak >= thresholdSec && zeroOutput;
+        const awaitingOutput = s.mode === "output" && tripped;
+        const remainingToTripSec = Math.max(0, thresholdSec - streak);
+        let phase = "ok";
+        if (tripped) phase = awaitingOutput ? "awaiting_output" : "tripped";
+        else if (s.mode === "input" && zeroOutput && streak >= thresholdSec * 0.8) phase = "warning";
+        return {
+          tripped,
+          awaitingOutput,
+          phase,
+          thresholdMin,
+          thresholdSec,
+          streakInputSec: streak,
+          remainingToTripSec,
+          zeroOutput
+        };
+      }
+
+      function advanceBreaker(state, deltaSec) {
+        const base = normalizeBreakerState(state);
+        if (state && state.status === "running") base.status = "running";
+        const step = Number.isFinite(Number(deltaSec)) && Number(deltaSec) > 0 ? Math.floor(Number(deltaSec)) : 0;
+        if (base.mode === "input") {
+          base.inputSec += step;
+          base.streakInputSec += step;
+        } else {
+          base.outputSec += step;
+          // Any real output means the session is no longer "zero output".
+          if (step > 0) base.streakInputSec = 0;
+        }
+        return base;
+      }
+
+      function tickBreaker(state, deltaSec) {
+        if (!state || state.status !== "running") return state;
+        return advanceBreaker(state, Number.isFinite(deltaSec) && deltaSec > 0 ? deltaSec : 1);
+      }
+
+      function simulateBreaker(state, minutes) {
+        const m = Number(minutes);
+        const step = Number.isFinite(m) && m > 0 ? Math.round(m * 60) : 60;
+        const next = advanceBreaker(state, step);
+        if (next.status === "idle") next.status = "paused";
+        return next;
+      }
+
+      function switchBreakerMode(state, mode) {
+        const base = normalizeBreakerState(state);
+        if (state && state.status === "running") base.status = "running";
+        const nextMode = mode === "output" ? "output" : "input";
+        if (nextMode === base.mode) return base;
+        base.mode = nextMode;
+        return base;
+      }
+
+      function startBreaker(state) {
+        const base = normalizeBreakerState(state);
+        base.status = "running";
+        return base;
+      }
+
+      function pauseBreaker(state) {
+        const base = normalizeBreakerState(state);
+        if (state && state.status === "running") base.status = "paused";
+        return base;
+      }
+
+      function setBreakerThreshold(state, thresholdMin) {
+        const base = normalizeBreakerState(state);
+        if (state && state.status === "running") base.status = "running";
+        base.thresholdMin = normalizeThresholdMin(thresholdMin);
+        return base;
+      }
+
+      function breakerMinutes(state) {
+        const s = state && typeof state === "object" ? state : {};
+        return {
+          inputMinutes: round1((Number(s.inputSec) || 0) / 60),
+          outputMinutes: round1((Number(s.outputSec) || 0) / 60)
+        };
+      }
+
+      function compactText(text) {
+        return String(text == null ? "" : text).replace(/\s+/g, "");
+      }
+
+      function validateFeynmanAnswer(text, key) {
+        const raw = String(text == null ? "" : text).trim();
+        const compact = compactText(raw);
+        if (!compact) {
+          return { ok: false, code: "EMPTY", chars: 0, message: "还没填。这一问是闭环的必要条件。" };
+        }
+        const stripped = compact.replace(/[\p{P}\p{S}]/gu, "").toLowerCase();
+        if (PERFUNCTORY_ANSWERS.has(stripped) || PERFUNCTORY_ANSWERS.has(compact.toLowerCase())) {
+          return { ok: false, code: "PERFUNCTORY", chars: compact.length, message: "太敷衍了：「" + raw.slice(0, 12) + "」不是输出。请具体写出来。" };
+        }
+        if (/^(摘自|引自|摘录|来源[:：]|原文[:：]|复制自)/.test(raw) || /^[「『"“][\s\S]*[」』"”]$/.test(raw)) {
+          return { ok: false, code: "COPY_PASTE", chars: compact.length, message: "看起来是复制粘贴式摘抄。请合上资料，用自己的话重写。" };
+        }
+        const unique = new Set(Array.from(stripped)).size;
+        if (stripped.length >= 4 && unique <= 2) {
+          return { ok: false, code: "REPETITIVE", chars: compact.length, message: "重复字符不算回答，请写出具体内容。" };
+        }
+        if (compact.length < FEYNMAN_MIN_CHARS) {
+          return {
+            ok: false,
+            code: "TOO_SHORT",
+            chars: compact.length,
+            message: "过短（" + compact.length + "/" + FEYNMAN_MIN_CHARS + " 字），请补全到至少 " + FEYNMAN_MIN_CHARS + " 字的具体表述。"
+          };
+        }
+        if (key === "counterexample" && !/(反例|边界|不适用|不成立|例外|除非|否则|失效|失败|不能|无法|不适合|如果|若|当|只有|仅|前提|但是|但|然而|except|unless| if )/i.test(raw)) {
+          return { ok: true, code: "WEAK_BOUNDARY", chars: compact.length, warning: true, message: "通过，但没看到反例或边界信号。建议写清「在……情况下不成立 / 会出错」。" };
+        }
+        if (key === "exercise" && !/(写|做|跑|实现|画|讲|复述|练|题|代码|运行|验证|提交|测|录|改|算|推导|手写|build|run|write|implement)/i.test(raw)) {
+          return { ok: true, code: "WEAK_ACTION", chars: compact.length, warning: true, message: "通过，但没看到可执行动作。建议写一个能动手做、能被检查的产物。" };
+        }
+        return { ok: true, code: "OK", chars: compact.length, message: "通过（" + compact.length + " 字）。" };
+      }
+
+      function validateFeynmanCard(card) {
+        const src = card && typeof card === "object" ? card : {};
+        const results = {};
+        let passed = 0;
+        const missing = [];
+        for (const q of FEYNMAN_QUESTIONS) {
+          const r = validateFeynmanAnswer(src[q.key], q.key);
+          results[q.key] = r;
+          if (r.ok) passed += 1;
+          else missing.push(q.label);
+        }
+        const answers = FEYNMAN_QUESTIONS.map((q) => compactText(src[q.key]));
+        let duplicate = false;
+        if (passed === 3) {
+          const set = new Set(answers);
+          if (set.size < 3) {
+            duplicate = true;
+            passed = set.size;
+            for (const q of FEYNMAN_QUESTIONS) {
+              results[q.key] = { ok: false, code: "DUPLICATE", chars: compactText(src[q.key]).length, message: "三问答案雷同，等于只回答了 1 问。每一问要回答不同的东西。" };
+            }
+            missing.push("三问答案不能雷同");
+          }
+        }
+        const valid = passed === 3 && !duplicate;
+        return {
+          valid,
+          passed,
+          total: 3,
+          results,
+          missing,
+          message: valid
+            ? "3 / 3 问通过：这是一次有效学习闭环。"
+            : "硬门禁拦截：费曼三问必须全部通过才算有效闭环（当前 " + passed + " / 3）。待补全：" + missing.join("；")
+        };
+      }
+
+      function isDateKey(value) {
+        if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+        const parts = value.split("-").map(Number);
+        const d = new Date(parts[0], parts[1] - 1, parts[2]);
+        return d.getFullYear() === parts[0] && d.getMonth() === parts[1] - 1 && d.getDate() === parts[2];
+      }
+
+      function toLocalDateKey(date) {
+        const d = date instanceof Date && !isNaN(date.getTime()) ? date : new Date();
+        return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+      }
+
+      function shiftDateKey(key, deltaDays) {
+        const parts = key.split("-").map(Number);
+        const d = new Date(parts[0], parts[1] - 1, parts[2]);
+        d.setDate(d.getDate() + deltaDays);
+        return toLocalDateKey(d);
+      }
+
+      function parseMinutesField(value) {
+        if (value === "" || value == null) return 0;
+        const n = Number(value);
+        return n;
+      }
+
+      function addFeynmanRecord(records, entry, now) {
+        const list = Array.isArray(records) ? records.slice() : [];
+        const src = entry && typeof entry === "object" ? entry : {};
+        const check = validateFeynmanCard(src);
+        if (!check.valid) {
+          return { ok: false, code: "FEYNMAN_INCOMPLETE", error: check.message, check, records: list };
+        }
+        const inputMinutes = parseMinutesField(src.inputMinutes);
+        const outputMinutes = parseMinutesField(src.outputMinutes);
+        if (
+          !Number.isFinite(inputMinutes) || !Number.isFinite(outputMinutes) ||
+          inputMinutes < 0 || outputMinutes < 0 || inputMinutes > 1440 || outputMinutes > 1440
+        ) {
+          return { ok: false, code: "INVALID_MINUTES", error: "输入 / 输出分钟数必须是 0–1440 之间的数字。", check, records: list };
+        }
+        if (outputMinutes <= 0) {
+          return { ok: false, code: "ZERO_OUTPUT", error: "硬门禁拦截：输出分钟数为 0 的记录不算学习闭环。先去输出态复述、写代码或做题。", check, records: list };
+        }
+        const nowDate = now instanceof Date ? now : new Date();
+        const date = src.date == null || src.date === "" ? toLocalDateKey(nowDate) : String(src.date);
+        if (!isDateKey(date)) {
+          return { ok: false, code: "INVALID_DATE", error: "日期格式无效，请选择有效日期（YYYY-MM-DD）。", check, records: list };
+        }
+        const ratio = computeInputOutputRatio(inputMinutes, outputMinutes);
+        const record = {
+          id: "loop_" + nowDate.getTime() + "_" + Math.random().toString(36).slice(2, 7),
+          date,
+          createdAt: nowDate.toISOString(),
+          topic: String(src.topic == null ? "" : src.topic).trim().slice(0, 140),
+          inputMinutes: round1(inputMinutes),
+          outputMinutes: round1(outputMinutes),
+          outputShare: ratio.outputShare,
+          mechanism: String(src.mechanism).trim().slice(0, 600),
+          counterexample: String(src.counterexample).trim().slice(0, 600),
+          exercise: String(src.exercise).trim().slice(0, 600)
+        };
+        list.unshift(record);
+        return { ok: true, code: "OK", record, records: list };
+      }
+
+      function normalizeLoopRecords(raw) {
+        let list = raw;
+        if (raw && typeof raw === "object" && !Array.isArray(raw) && Array.isArray(raw.records)) list = raw.records;
+        if (!Array.isArray(list)) return [];
+        const out = [];
+        for (const r of list) {
+          if (!r || typeof r !== "object") continue;
+          if (!isDateKey(r.date)) continue;
+          const input = Number(r.inputMinutes);
+          const output = Number(r.outputMinutes);
+          if (!Number.isFinite(input) || !Number.isFinite(output) || input < 0 || output <= 0) continue;
+          if (!validateFeynmanCard(r).valid) continue;
+          const ratio = computeInputOutputRatio(input, output);
+          out.push({
+            id: typeof r.id === "string" && r.id ? r.id.slice(0, 60) : "loop_" + out.length,
+            date: r.date,
+            createdAt: typeof r.createdAt === "string" ? r.createdAt.slice(0, 40) : "",
+            topic: typeof r.topic === "string" ? r.topic.slice(0, 140) : "",
+            inputMinutes: round1(input),
+            outputMinutes: round1(output),
+            outputShare: ratio.outputShare,
+            mechanism: String(r.mechanism).trim().slice(0, 600),
+            counterexample: String(r.counterexample).trim().slice(0, 600),
+            exercise: String(r.exercise).trim().slice(0, 600)
+          });
+        }
+        return out;
+      }
+
+      function parseLoopStorage(rawText) {
+        if (rawText == null || rawText === "") return { records: [], breaker: null, recovered: false };
+        try {
+          const parsed = JSON.parse(rawText);
+          if (Array.isArray(parsed)) return { records: normalizeLoopRecords(parsed), breaker: null, recovered: false };
+          if (!parsed || typeof parsed !== "object") return { records: [], breaker: null, recovered: true };
+          return {
+            records: normalizeLoopRecords(parsed.records),
+            breaker: parsed.breaker && typeof parsed.breaker === "object" ? normalizeBreakerState(parsed.breaker) : null,
+            recovered: false
+          };
+        } catch (_err) {
+          return { records: [], breaker: null, recovered: true };
+        }
+      }
+
+      function weekdayLabel(key) {
+        const parts = key.split("-").map(Number);
+        return ["日", "一", "二", "三", "四", "五", "六"][new Date(parts[0], parts[1] - 1, parts[2]).getDay()];
+      }
+
+      function aggregateLast7Days(records, todayKey) {
+        const end = isDateKey(todayKey) ? todayKey : toLocalDateKey(new Date());
+        const days = [];
+        const index = {};
+        for (let i = 6; i >= 0; i--) {
+          const key = shiftDateKey(end, -i);
+          index[key] = days.length;
+          days.push({ date: key, label: key.slice(5), weekday: weekdayLabel(key), inputMinutes: 0, outputMinutes: 0, loops: 0 });
+        }
+        const list = Array.isArray(records) ? records : [];
+        for (const r of list) {
+          if (!r || !isDateKey(r.date) || !(r.date in index)) continue;
+          const slot = days[index[r.date]];
+          const input = Number(r.inputMinutes);
+          const output = Number(r.outputMinutes);
+          if (Number.isFinite(input) && input > 0) slot.inputMinutes += input;
+          if (Number.isFinite(output) && output > 0) slot.outputMinutes += output;
+          slot.loops += 1;
+        }
+        let totalInput = 0;
+        let totalOutput = 0;
+        let totalLoops = 0;
+        let activeDays = 0;
+        for (const d of days) {
+          d.inputMinutes = round1(d.inputMinutes);
+          d.outputMinutes = round1(d.outputMinutes);
+          const share = computeInputOutputRatio(d.inputMinutes, d.outputMinutes);
+          d.outputShare = share.outputShare;
+          totalInput += d.inputMinutes;
+          totalOutput += d.outputMinutes;
+          totalLoops += d.loops;
+          if (d.loops > 0) activeDays += 1;
+        }
+        totalInput = round1(totalInput);
+        totalOutput = round1(totalOutput);
+        const ratio = computeInputOutputRatio(totalInput, totalOutput);
+        const hasData = totalLoops > 0;
+        let level = "empty";
+        let label = "尚无记录";
+        if (hasData) {
+          if (ratio.outputShare >= OUTPUT_SHARE_TARGET) {
+            level = "green";
+            label = "达标 · 输出主导";
+          } else if (ratio.outputShare >= 40) {
+            level = "yellow";
+            label = "偏输入 · 输出不足 60%";
+          } else {
+            level = "red";
+            label = "输入囤积 · 大部分时间在看资料";
+          }
+        }
+        return {
+          startDate: days[0].date,
+          endDate: end,
+          days,
+          totalInput,
+          totalOutput,
+          totalLoops,
+          activeDays,
+          outputShare: ratio.outputShare,
+          ratioLabel: ratio.ratioLabel,
+          target: OUTPUT_SHARE_TARGET,
+          meetsTarget: hasData && ratio.outputShare >= OUTPUT_SHARE_TARGET,
+          level,
+          label,
+          hasData
+        };
+      }
+
+      function renderWeeklyChartSvg(stats) {
+        const s = stats && Array.isArray(stats.days) ? stats : aggregateLast7Days([], null);
+        const W = 700;
+        const H = 300;
+        const padL = 44;
+        const padR = 16;
+        const padT = 40;
+        const padB = 46;
+        const plotW = W - padL - padR;
+        const plotH = H - padT - padB;
+        let maxMin = 10;
+        for (const d of s.days) maxMin = Math.max(maxMin, d.inputMinutes, d.outputMinutes);
+        const step = maxMin <= 60 ? 10 : maxMin <= 150 ? 30 : 60;
+        const axisMax = Math.ceil(maxMin / step) * step;
+        const y = (v) => padT + plotH - (v / axisMax) * plotH;
+        const groupW = plotW / 7;
+        const barW = Math.min(26, groupW * 0.32);
+        const parts = [];
+        parts.push('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W + " " + H + '" role="img" aria-labelledby="week-chart-title" data-chart="weekly-io">');
+        parts.push('<title id="week-chart-title">近 7 天每日输入分钟 vs 输出分钟与有效费曼闭环次数</title>');
+        parts.push('<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="#fffefb"/>');
+        for (let v = 0; v <= axisMax; v += step) {
+          const yy = y(v).toFixed(1);
+          parts.push('<line x1="' + padL + '" y1="' + yy + '" x2="' + (W - padR) + '" y2="' + yy + '" stroke="#e6dccb" stroke-width="1"/>');
+          parts.push('<text x="' + (padL - 6) + '" y="' + (Number(yy) + 4).toFixed(1) + '" font-size="11" text-anchor="end" fill="#5e584f">' + v + "</text>");
+        }
+        s.days.forEach((d, i) => {
+          const cx = padL + groupW * i + groupW / 2;
+          const x1 = cx - barW - 2;
+          const x2 = cx + 2;
+          const yIn = y(d.inputMinutes);
+          const yOut = y(d.outputMinutes);
+          parts.push('<g data-day="' + escapeHtml(d.date) + '" data-input="' + d.inputMinutes + '" data-output="' + d.outputMinutes + '" data-loops="' + d.loops + '">');
+          parts.push('<rect class="bar-input" x="' + x1.toFixed(1) + '" y="' + yIn.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + (padT + plotH - yIn).toFixed(1) + '" rx="3" fill="#c9a27a"><title>' + escapeHtml(d.date) + " 输入 " + d.inputMinutes + " 分钟</title></rect>");
+          parts.push('<rect class="bar-output" x="' + x2.toFixed(1) + '" y="' + yOut.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + (padT + plotH - yOut).toFixed(1) + '" rx="3" fill="#245c43"><title>' + escapeHtml(d.date) + " 输出 " + d.outputMinutes + " 分钟</title></rect>");
+          if (d.inputMinutes > 0) parts.push('<text x="' + (x1 + barW / 2).toFixed(1) + '" y="' + (yIn - 4).toFixed(1) + '" font-size="10" text-anchor="middle" fill="#5e584f">' + d.inputMinutes + "</text>");
+          if (d.outputMinutes > 0) parts.push('<text x="' + (x2 + barW / 2).toFixed(1) + '" y="' + (yOut - 4).toFixed(1) + '" font-size="10" text-anchor="middle" fill="#245c43">' + d.outputMinutes + "</text>");
+          if (d.loops > 0) {
+            parts.push('<circle class="loop-dot" cx="' + cx.toFixed(1) + '" cy="16" r="10" fill="#b84a27"/>');
+            parts.push('<text x="' + cx.toFixed(1) + '" y="20" font-size="11" font-weight="700" text-anchor="middle" fill="#ffffff">' + d.loops + "</text>");
+          } else {
+            parts.push('<circle class="loop-dot empty" cx="' + cx.toFixed(1) + '" cy="16" r="9" fill="none" stroke="#d9cebe" stroke-width="1.5"/>');
+          }
+          parts.push('<text x="' + cx.toFixed(1) + '" y="' + (H - padB + 18) + '" font-size="12" text-anchor="middle" fill="#1f1d1a">' + escapeHtml(d.label) + "</text>");
+          parts.push('<text x="' + cx.toFixed(1) + '" y="' + (H - padB + 34) + '" font-size="11" text-anchor="middle" fill="#5e584f">周' + escapeHtml(d.weekday) + "</text>");
+          parts.push("</g>");
+        });
+        parts.push('<line x1="' + padL + '" y1="' + (padT + plotH) + '" x2="' + (W - padR) + '" y2="' + (padT + plotH) + '" stroke="#bfb19d" stroke-width="1.5"/>');
+        if (!s.hasData) {
+          parts.push('<text x="' + (padL + plotW / 2).toFixed(1) + '" y="' + (padT + plotH / 2).toFixed(1) + '" font-size="14" text-anchor="middle" fill="#5e584f">近 7 天暂无费曼闭环记录</text>');
+        }
+        parts.push("</svg>");
+        return parts.join("");
+      }
+
+      function weeklyAdvice(stats) {
+        if (!stats.hasData) return "先提交第 1 张费曼三问验收卡，这里会开始统计。";
+        if (stats.meetsTarget) {
+          return "达标：7 天输出占比 " + stats.outputShare + "% ≥ 60%。保持「少输入、多输出」，下一周把有效闭环天数推到 ≥ 5 天。";
+        }
+        if (stats.outputShare >= 40) {
+          return "未达标：输出占比 " + stats.outputShare + "%，离 60% 还差 " + round1(OUTPUT_SHARE_TARGET - stats.outputShare) + " 个百分点。下一次学习先开输出态，把输入阈值调到 10 分钟。";
+        }
+        return "危险：输出占比只有 " + stats.outputShare + "%，这一周大部分时间在输入资料。接下来 3 天每次学习先做 1 张费曼三问卡，再允许查资料。";
+      }
+
+      function exportWeeklyMarkdown(records, todayKey, exportedAt) {
+        const stats = aggregateLast7Days(records, todayKey);
+        const list = (Array.isArray(records) ? records : [])
+          .filter((r) => r && isDateKey(r.date) && r.date >= stats.startDate && r.date <= stats.endDate)
+          .slice()
+          .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+        const lines = [
+          "# Learn, Not Hoard · 近 7 天输入 vs 输出周复盘",
+          "",
+          "- 统计区间：" + stats.startDate + " 至 " + stats.endDate,
+          "- 导出时间：" + (exportedAt ? String(exportedAt) : new Date().toISOString()),
+          "- 7 天输入合计：" + stats.totalInput + " 分钟",
+          "- 7 天输出合计：" + stats.totalOutput + " 分钟",
+          "- 输入 / 输出 时间比：" + stats.ratioLabel,
+          "- **7 天总输出占比：" + stats.outputShare + "%**（目标 ≥ " + stats.target + "%，" + stats.label + "）",
+          "- 有效费曼闭环：" + stats.totalLoops + " 次，覆盖 " + stats.activeDays + " / 7 天",
+          "",
+          "## 每日明细",
+          "",
+          "| 日期 | 星期 | 输入(m) | 输出(m) | 输出占比 | 有效闭环 |",
+          "|---|---|---:|---:|---:|---:|"
+        ];
+        for (const d of stats.days) {
+          lines.push("| " + d.date + " | 周" + d.weekday + " | " + d.inputMinutes + " | " + d.outputMinutes + " | " + d.outputShare + "% | " + d.loops + " |");
+        }
+        lines.push("", "## 费曼三问闭环记录", "");
+        if (list.length === 0) {
+          lines.push("本周暂无有效费曼闭环记录。");
+        } else {
+          list.forEach((r, idx) => {
+            lines.push(
+              "### " + (idx + 1) + ". " + r.date + (r.topic ? " · " + escapeMdInline(r.topic) : ""),
+              "",
+              "- 输入 " + r.inputMinutes + " 分钟 / 输出 " + r.outputMinutes + " 分钟（输出占比 " + r.outputShare + "%）",
+              "- ① 核心机制：" + escapeMdInline(r.mechanism),
+              "- ② 反例 / 边界：" + escapeMdInline(r.counterexample),
+              "- ③ 最小练习 / 产物：" + escapeMdInline(r.exercise),
+              ""
+            );
+          });
+        }
+        lines.push("## 下周动作", "", "- " + weeklyAdvice(stats), "");
+        return lines.join("\n");
+      }
+
+      function createSampleLoopRecords(todayKey) {
+        const end = isDateKey(todayKey) ? todayKey : toLocalDateKey(new Date());
+        const samples = [
+          { offset: -6, topic: "HTTP 缓存校验", inputMinutes: 25, outputMinutes: 15, mechanism: "浏览器再次请求时带上 If-None-Match，服务器比对 ETag 一致就返回 304，不再重传正文。", counterexample: "如果响应内容每次动态生成且字节不同，ETag 会一直变化，此时缓存校验基本不起作用。", exercise: "用 curl -I 连续请求本地静态服务两次，第二次带 If-None-Match，确认返回 304。" },
+          { offset: -5, topic: "SQL LEFT JOIN", inputMinutes: 10, outputMinutes: 30, mechanism: "LEFT JOIN 保留左表全部行，右表没有匹配时补 NULL；把右表过滤条件写进 WHERE 会把这些 NULL 行删掉。", counterexample: "反例：想保留没有订单的用户时，把订单状态条件写在 WHERE 里，结果退化成 INNER JOIN。", exercise: "手写 3 条 LEFT JOIN 查询，分别把右表条件放在 ON 和 WHERE，对比返回行数。" },
+          { offset: -4, topic: "Git rebase 与 merge", inputMinutes: 20, outputMinutes: 20, mechanism: "rebase 把当前分支的提交逐个重放到目标分支顶端，历史变成一条直线；merge 则保留分叉并生成合并提交。", counterexample: "已经推送到公共分支的提交不要 rebase，否则别人的历史会被改写，协作时产生大量冲突。", exercise: "在本地临时仓库建两个分支各提交一次，分别用 merge 和 rebase 合并，画出两次的提交图。" },
+          { offset: -2, topic: "二分查找边界", inputMinutes: 8, outputMinutes: 27, mechanism: "二分查找每次用中点把有序区间砍掉一半，关键是循环不变量：目标始终落在当前左右边界之内。", counterexample: "数组无序时二分查找不成立；边界写成 left < right 还是 left <= right 写错会导致漏查或死循环。", exercise: "不看答案手写一遍查找左边界的二分，用空数组、单元素、全相同元素三组用例测试。" },
+          { offset: -1, topic: "正则贪婪与懒惰匹配", inputMinutes: 12, outputMinutes: 18, mechanism: "默认量词是贪婪的，会先吃到最长再回溯；在量词后加问号变成懒惰匹配，优先吃最短能满足的部分。", counterexample: "提取 HTML 标签内容时用贪婪的 .* 会从第一个尖括号一直吃到最后一个，跨过多个标签。", exercise: "写 4 条正则分别用贪婪和懒惰量词提取字符串里的引号内容，并打印每次匹配结果。" },
+          { offset: 0, topic: "费曼复述练习", inputMinutes: 6, outputMinutes: 24, mechanism: "费曼技巧要求用外行能听懂的话解释概念，一旦讲不下去，卡住的地方就是自己真正没懂的地方。", counterexample: "只会背诵定义、换几个术语复述原文，不算讲清楚，因为遇到新情境时无法迁移使用。", exercise: "合上资料，用 3 句话向假想的初学者解释今天学的概念，并录下来回听找卡壳处。" }
+        ];
+        return samples.map((s, idx) => {
+          const ratio = computeInputOutputRatio(s.inputMinutes, s.outputMinutes);
+          return {
+            id: "sample_loop_" + (idx + 1),
+            date: shiftDateKey(end, s.offset),
+            createdAt: "",
+            topic: s.topic,
+            inputMinutes: s.inputMinutes,
+            outputMinutes: s.outputMinutes,
+            outputShare: ratio.outputShare,
+            mechanism: s.mechanism,
+            counterexample: s.counterexample,
+            exercise: s.exercise
+          };
+        }).reverse();
+      }
+
       root.LearnNotHoard = {
         MAX_MATERIALS,
         STORAGE_KEY,
@@ -1244,7 +2232,40 @@
         computeAggregateStats,
         exportMarkdown,
         createDefaultState,
-        normalizeState
+        normalizeState,
+        LOOP_STORAGE_KEY,
+        BREAKER_THRESHOLDS,
+        DEFAULT_BREAKER_THRESHOLD_MIN,
+        OUTPUT_SHARE_TARGET,
+        FEYNMAN_MIN_CHARS,
+        FEYNMAN_QUESTIONS,
+        formatClock,
+        normalizeThresholdMin,
+        createBreakerState,
+        normalizeBreakerState,
+        computeInputOutputRatio,
+        evaluateBreaker,
+        advanceBreaker,
+        tickBreaker,
+        simulateBreaker,
+        switchBreakerMode,
+        startBreaker,
+        pauseBreaker,
+        setBreakerThreshold,
+        breakerMinutes,
+        validateFeynmanAnswer,
+        validateFeynmanCard,
+        isDateKey,
+        toLocalDateKey,
+        shiftDateKey,
+        addFeynmanRecord,
+        normalizeLoopRecords,
+        parseLoopStorage,
+        aggregateLast7Days,
+        renderWeeklyChartSvg,
+        weeklyAdvice,
+        exportWeeklyMarkdown,
+        createSampleLoopRecords
       };
     })(typeof globalThis !== "undefined" ? globalThis : window);
   </script>
@@ -1692,6 +2713,456 @@
       });
 
       renderAll();
+    })();
+  </script>
+
+  <script id="lnh-v2-app">
+    (function () {
+      "use strict";
+      const Core = window.LearnNotHoard;
+      const $ = (id) => document.getElementById(id);
+
+      const els = {
+        panel: $("breaker-panel"),
+        pill: $("breaker-pill"),
+        modeInput: $("breaker-mode-input"),
+        modeOutput: $("breaker-mode-output"),
+        modeLabel: $("breaker-mode-label"),
+        clock: $("breaker-clock"),
+        btnStart: $("btn-breaker-start"),
+        btnPause: $("btn-breaker-pause"),
+        btnReset: $("btn-breaker-reset"),
+        btnStep1: $("btn-breaker-step1"),
+        btnStep5: $("btn-breaker-step5"),
+        btnDemo: $("btn-breaker-demo"),
+        threshold: $("breaker-threshold"),
+        topic: $("breaker-topic"),
+        inputTotal: $("breaker-input-total"),
+        outputTotal: $("breaker-output-total"),
+        ratio: $("breaker-ratio"),
+        outputShare: $("breaker-output-share"),
+        continuous: $("breaker-continuous"),
+        alert: $("breaker-alert"),
+        alertText: $("breaker-alert-text"),
+        btnToOutput: $("btn-breaker-to-output"),
+        statusLine: $("breaker-status-line"),
+        btnToFeynman: $("btn-breaker-to-feynman"),
+
+        fDate: $("feynman-date"),
+        fTopic: $("feynman-topic"),
+        fInput: $("feynman-input-min"),
+        fOutput: $("feynman-output-min"),
+        fMechanism: $("feynman-mechanism"),
+        fCounter: $("feynman-counterexample"),
+        fExercise: $("feynman-exercise"),
+        fScorePill: $("feynman-score-pill"),
+        btnLoadSample: $("btn-load-feynman-sample"),
+        btnSaveFeynman: $("btn-save-feynman"),
+        fCountLabel: $("feynman-count-label"),
+        fAlert: $("feynman-alert"),
+        recordList: $("feynman-record-list"),
+
+        weekChart: $("week-chart"),
+        weekTable: $("week-table"),
+        weekShareKpi: $("week-share-kpi"),
+        weekShare: $("week-output-share"),
+        weekShareLabel: $("week-share-label"),
+        weekMinutes: $("week-minutes"),
+        weekLoops: $("week-loops"),
+        weekDaysActive: $("week-days-active"),
+        weekAdvice: $("week-advice"),
+        btnCopyWeek: $("btn-copy-week-md"),
+        btnDownloadWeek: $("btn-download-week-md"),
+        weekPreview: $("week-md-preview"),
+        weekPreviewCode: $("week-md-preview-code"),
+        btnCloseWeek: $("btn-close-week-md"),
+
+        btnLoadSampleAll: $("btn-load-sample"),
+        btnResetAll: $("btn-reset-all")
+      };
+
+      function readStorage() {
+        try {
+          return Core.parseLoopStorage(window.localStorage.getItem(Core.LOOP_STORAGE_KEY));
+        } catch (_err) {
+          return { records: [], breaker: null, recovered: true };
+        }
+      }
+
+      const loaded = readStorage();
+      let records = loaded.records;
+      let breaker = loaded.breaker || Core.createBreakerState(15);
+      let intervalId = null;
+
+      function persist() {
+        try {
+          window.localStorage.setItem(Core.LOOP_STORAGE_KEY, JSON.stringify({ version: 2, records, breaker }));
+        } catch (_err) {
+          // Ignore quota / private-mode errors cleanly
+        }
+      }
+
+      function banner(el, type, message) {
+        el.className = "alert-banner show " + type;
+        el.textContent = message;
+      }
+
+      function stopLoop() {
+        if (intervalId !== null) {
+          clearInterval(intervalId);
+          intervalId = null;
+        }
+      }
+
+      function startLoop() {
+        stopLoop();
+        intervalId = setInterval(() => {
+          const before = Core.evaluateBreaker(breaker).tripped;
+          breaker = Core.tickBreaker(breaker, 1);
+          const after = Core.evaluateBreaker(breaker).tripped;
+          if (!before && after) persist();
+          renderBreaker();
+        }, 1000);
+      }
+
+      function renderBreaker() {
+        const ev = Core.evaluateBreaker(breaker);
+        const ratio = Core.computeInputOutputRatio(breaker.inputSec, breaker.outputSec);
+        const isOutput = breaker.mode === "output";
+
+        els.panel.classList.toggle("mode-output", isOutput && !ev.tripped);
+        els.panel.classList.toggle("tripped", ev.phase === "tripped");
+        els.panel.setAttribute("data-phase", ev.phase);
+        els.panel.setAttribute("data-mode", breaker.mode);
+        els.panel.setAttribute("data-status", breaker.status);
+
+        els.modeInput.classList.toggle("active", !isOutput);
+        els.modeOutput.classList.toggle("active", isOutput);
+        els.modeInput.setAttribute("aria-selected", String(!isOutput));
+        els.modeOutput.setAttribute("aria-selected", String(isOutput));
+
+        els.modeLabel.textContent = isOutput
+          ? "当前：输出态 · 本次输出累计 " + Core.formatClock(breaker.outputSec)
+          : "当前：输入态 · 连续输入计时";
+        els.clock.textContent = Core.formatClock(isOutput ? breaker.outputSec : breaker.streakInputSec);
+
+        els.btnStart.disabled = breaker.status === "running";
+        els.btnStart.textContent = breaker.status === "paused" ? "继续" : "开始";
+        els.btnPause.disabled = breaker.status !== "running";
+
+        if (els.threshold.value !== String(breaker.thresholdMin)) els.threshold.value = String(breaker.thresholdMin);
+
+        els.inputTotal.textContent = Core.formatClock(breaker.inputSec);
+        els.outputTotal.textContent = Core.formatClock(breaker.outputSec);
+        els.ratio.textContent = ratio.ratioLabel;
+        els.outputShare.textContent = ratio.outputShare + "%";
+        els.continuous.textContent =
+          "连续输入 " + Core.formatClock(breaker.streakInputSec) + " / 阈值 " + Core.formatClock(ev.thresholdSec) +
+          (ev.zeroOutput ? " · 本次尚无输出" : " · 本次已有输出 " + Core.formatClock(breaker.outputSec));
+
+        const showAlert = ev.phase === "tripped";
+        els.alert.classList.toggle("show", showAlert);
+        if (showAlert) {
+          els.alertText.textContent =
+            "你已连续输入 " + Core.formatClock(breaker.streakInputSec) + "，超过 " + ev.thresholdMin +
+            " 分钟阈值，而且本次输出为 0。继续找资料只会加重空虚感——现在立刻停手，切进输出态：合上资料，费曼复述、写代码或做题。";
+        }
+
+        let pillCls = "neutral";
+        let pillText = "就绪";
+        let lineCls = "";
+        let lineText = "尚未开始。先在输入态查资料，但别让连续输入超过阈值。";
+        if (ev.phase === "tripped") {
+          pillCls = "red";
+          pillText = "⛔ 已熔断 · 零输出";
+          lineCls = "red";
+          lineText = "熔断中：连续输入 " + Core.formatClock(breaker.streakInputSec) + " ≥ " + ev.thresholdMin + " 分钟且零输出。请一键切换进输出态。";
+        } else if (ev.phase === "awaiting_output") {
+          pillCls = "yellow";
+          pillText = "输出态 · 待开始产出";
+          lineCls = "yellow";
+          lineText = "已切进输出态，但还没有任何输出时长。马上开始复述 / 写代码 / 做题，一开始产出就解除熔断。";
+        } else if (ev.phase === "warning") {
+          pillCls = "yellow";
+          pillText = "接近熔断";
+          lineCls = "yellow";
+          lineText = "预警：再连续输入 " + Core.formatClock(ev.remainingToTripSec) + " 且仍零输出，就会触发熔断。";
+        } else if (breaker.status !== "idle" || breaker.inputSec + breaker.outputSec > 0) {
+          pillCls = isOutput ? "green" : "neutral";
+          pillText = (isOutput ? "输出态" : "输入态") + (breaker.status === "running" ? " · 计时中" : breaker.status === "paused" ? " · 已暂停" : "");
+          lineCls = isOutput ? "green" : "";
+          lineText = isOutput
+            ? "输出态进行中：本次输出 " + Core.formatClock(breaker.outputSec) + "，输出占比 " + ratio.outputShare + "%。"
+            : "输入态：距离熔断还剩 " + Core.formatClock(ev.remainingToTripSec) + (ev.zeroOutput ? "（本次零输出）" : "") + "。带着具体问题查，查到就切输出。";
+        }
+        els.pill.className = "pill " + pillCls;
+        els.pill.textContent = pillText;
+        els.statusLine.className = "breaker-status-line " + lineCls;
+        els.statusLine.textContent = lineText;
+      }
+
+      function currentCard() {
+        return {
+          mechanism: els.fMechanism.value,
+          counterexample: els.fCounter.value,
+          exercise: els.fExercise.value
+        };
+      }
+
+      function renderFeynmanCheck() {
+        const check = Core.validateFeynmanCard(currentCard());
+        const dots = [0, 1, 2].map((i) => "<i" + (i < check.passed ? ' class="on"' : "") + "></i>").join("");
+        els.fScorePill.innerHTML = '<span class="score-dots">' + dots + "</span>" + check.passed + " / 3 问通过";
+        els.fScorePill.className = "pill " + (check.valid ? "green" : check.passed > 0 ? "yellow" : "neutral");
+        const map = { mechanism: els.fMechanism, counterexample: els.fCounter, exercise: els.fExercise };
+        for (const q of Core.FEYNMAN_QUESTIONS) {
+          const box = document.querySelector('.feynman-q[data-fq="' + q.key + '"]');
+          const fb = $("feynman-fb-" + q.key);
+          const r = check.results[q.key];
+          const empty = !String(map[q.key].value || "").trim();
+          box.classList.toggle("pass", r.ok && !empty);
+          box.classList.toggle("fail", !r.ok && !empty);
+          fb.textContent = empty ? "待填写" : (r.ok ? (r.warning ? "⚠ " : "✓ ") + r.message : "✗ " + r.message);
+        }
+        return check;
+      }
+
+      function renderRecords() {
+        els.fCountLabel.textContent = "已记录 " + records.length + " 条有效闭环";
+        if (records.length === 0) {
+          els.recordList.innerHTML = '<div class="empty-hint">暂无费曼三问记录。完成一次输出后，填满 3 问并提交，才会记为一次有效学习闭环。</div>';
+          return;
+        }
+        const e = Core.escapeHtml;
+        els.recordList.innerHTML = records.map((r) => (
+          '<article class="feynman-record" data-record-id="' + e(r.id) + '">' +
+            '<div class="log-head">' +
+              "<span><strong>" + e(r.date) + "</strong>" + (r.topic ? " · " + e(r.topic) : "") +
+                " · 输入 " + r.inputMinutes + "m / 输出 " + r.outputMinutes + "m</span>" +
+              '<div class="btn-row">' +
+                '<span class="pill ' + (r.outputShare >= 60 ? "green" : r.outputShare >= 40 ? "yellow" : "red") + '">输出占比 ' + r.outputShare + "%</span>" +
+                '<button type="button" class="danger-ghost" data-remove-loop="' + e(r.id) + '">删除</button>' +
+              "</div>" +
+            "</div>" +
+            "<ol>" +
+              "<li><strong>核心机制：</strong>" + e(r.mechanism) + "</li>" +
+              "<li><strong>反例 / 边界：</strong>" + e(r.counterexample) + "</li>" +
+              "<li><strong>最小练习 / 产物：</strong>" + e(r.exercise) + "</li>" +
+            "</ol>" +
+          "</article>"
+        )).join("");
+      }
+
+      function renderWeek() {
+        const stats = Core.aggregateLast7Days(records, Core.toLocalDateKey(new Date()));
+        els.weekChart.innerHTML = Core.renderWeeklyChartSvg(stats);
+        const e = Core.escapeHtml;
+        els.weekTable.innerHTML =
+          "<thead><tr><th>日期</th><th>输入(m)</th><th>输出(m)</th><th>输出占比</th><th>有效闭环</th></tr></thead><tbody>" +
+          stats.days.map((d) =>
+            "<tr><td>" + e(d.date) + " 周" + e(d.weekday) + "</td><td>" + d.inputMinutes + "</td><td>" + d.outputMinutes +
+            "</td><td>" + d.outputShare + "%</td><td>" + d.loops + "</td></tr>"
+          ).join("") +
+          "</tbody>";
+        els.weekShare.textContent = stats.outputShare + "%";
+        els.weekShareLabel.textContent = stats.label;
+        els.weekShareKpi.className = "week-kpi " + (stats.level === "empty" ? "" : stats.level);
+        els.weekMinutes.textContent = stats.totalInput + " / " + stats.totalOutput;
+        els.weekLoops.textContent = stats.totalLoops + " 次";
+        els.weekDaysActive.textContent = "有闭环的天数：" + stats.activeDays + " / 7";
+        els.weekAdvice.className = "breaker-status-line " + (stats.level === "empty" ? "" : stats.level);
+        els.weekAdvice.textContent = Core.weeklyAdvice(stats);
+      }
+
+      function renderV2() {
+        renderBreaker();
+        renderFeynmanCheck();
+        renderRecords();
+        renderWeek();
+      }
+
+      // ---- Module D events ----
+      function setMode(mode) {
+        breaker = Core.switchBreakerMode(breaker, mode);
+        persist();
+        renderBreaker();
+      }
+
+      els.modeInput.addEventListener("click", () => setMode("input"));
+      els.modeOutput.addEventListener("click", () => setMode("output"));
+      els.btnToOutput.addEventListener("click", () => {
+        setMode("output");
+        if (breaker.status !== "running") {
+          breaker = Core.startBreaker(breaker);
+          startLoop();
+          persist();
+          renderBreaker();
+        }
+      });
+
+      els.btnStart.addEventListener("click", () => {
+        breaker = Core.startBreaker(breaker);
+        startLoop();
+        persist();
+        renderBreaker();
+      });
+
+      els.btnPause.addEventListener("click", () => {
+        stopLoop();
+        breaker = Core.pauseBreaker(breaker);
+        persist();
+        renderBreaker();
+      });
+
+      els.btnReset.addEventListener("click", () => {
+        stopLoop();
+        breaker = Core.createBreakerState(breaker.thresholdMin);
+        persist();
+        renderBreaker();
+      });
+
+      function simulate(minutes) {
+        breaker = Core.simulateBreaker(breaker, minutes);
+        persist();
+        renderBreaker();
+      }
+
+      els.btnStep1.addEventListener("click", () => simulate(1));
+      els.btnStep5.addEventListener("click", () => simulate(5));
+      els.btnDemo.addEventListener("click", () => {
+        stopLoop();
+        breaker = Core.createBreakerState(breaker.thresholdMin);
+        breaker = Core.simulateBreaker(breaker, breaker.thresholdMin);
+        persist();
+        renderBreaker();
+      });
+
+      els.threshold.addEventListener("change", () => {
+        breaker = Core.setBreakerThreshold(breaker, els.threshold.value);
+        persist();
+        renderBreaker();
+      });
+
+      els.btnToFeynman.addEventListener("click", () => {
+        stopLoop();
+        breaker = Core.pauseBreaker(breaker);
+        const mins = Core.breakerMinutes(breaker);
+        els.fInput.value = String(mins.inputMinutes);
+        els.fOutput.value = String(mins.outputMinutes);
+        if (els.topic.value.trim() && !els.fTopic.value.trim()) els.fTopic.value = els.topic.value.trim();
+        persist();
+        renderBreaker();
+        $("mod-e-title").scrollIntoView({ behavior: "smooth", block: "start" });
+        els.fMechanism.focus({ preventScroll: true });
+      });
+
+      // ---- Module E events ----
+      if (!els.fDate.value) els.fDate.value = Core.toLocalDateKey(new Date());
+      [els.fMechanism, els.fCounter, els.fExercise].forEach((el) => el.addEventListener("input", renderFeynmanCheck));
+
+      els.btnSaveFeynman.addEventListener("click", () => {
+        const res = Core.addFeynmanRecord(records, Object.assign(currentCard(), {
+          date: els.fDate.value,
+          topic: els.fTopic.value,
+          inputMinutes: els.fInput.value,
+          outputMinutes: els.fOutput.value
+        }));
+        if (!res.ok) {
+          banner(els.fAlert, "error", res.error);
+          renderFeynmanCheck();
+          return;
+        }
+        records = res.records;
+        els.fMechanism.value = "";
+        els.fCounter.value = "";
+        els.fExercise.value = "";
+        persist();
+        banner(els.fAlert, "ok", "已记录 1 次有效学习闭环（" + res.record.date + "，输出占比 " + res.record.outputShare + "%）。");
+        renderFeynmanCheck();
+        renderRecords();
+        renderWeek();
+      });
+
+      els.recordList.addEventListener("click", (ev) => {
+        const btn = ev.target.closest("[data-remove-loop]");
+        if (!btn) return;
+        records = records.filter((r) => r.id !== btn.dataset.removeLoop);
+        persist();
+        renderRecords();
+        renderWeek();
+      });
+
+      function loadSampleLoops() {
+        records = Core.createSampleLoopRecords(Core.toLocalDateKey(new Date()));
+        persist();
+        banner(els.fAlert, "ok", "已载入 " + records.length + " 条通用示例闭环记录（近 7 天）。");
+        renderRecords();
+        renderWeek();
+      }
+
+      els.btnLoadSample.addEventListener("click", loadSampleLoops);
+      els.btnLoadSampleAll.addEventListener("click", loadSampleLoops);
+
+      els.btnResetAll.addEventListener("click", () => {
+        stopLoop();
+        records = [];
+        breaker = Core.createBreakerState(15);
+        try { window.localStorage.removeItem(Core.LOOP_STORAGE_KEY); } catch (_err) {}
+        els.fMechanism.value = "";
+        els.fCounter.value = "";
+        els.fExercise.value = "";
+        els.fInput.value = "0";
+        els.fOutput.value = "0";
+        els.fTopic.value = "";
+        els.topic.value = "";
+        els.fAlert.className = "alert-banner";
+        els.weekPreview.classList.remove("show");
+        renderV2();
+      });
+
+      // ---- Module F events ----
+      function weeklyMd() {
+        return Core.exportWeeklyMarkdown(records, Core.toLocalDateKey(new Date()));
+      }
+
+      els.btnCopyWeek.addEventListener("click", async () => {
+        const md = weeklyMd();
+        els.weekPreviewCode.textContent = md;
+        els.weekPreview.classList.add("show");
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          try {
+            await navigator.clipboard.writeText(md);
+            els.weekAdvice.textContent = "周复盘 Markdown 已复制到剪贴板，并在下方展开预览。";
+            return;
+          } catch (_err) {
+            // fall through to preview
+          }
+        }
+        els.weekAdvice.textContent = "周复盘 Markdown 已生成在下方预览区，可直接复制。";
+      });
+
+      els.btnDownloadWeek.addEventListener("click", () => {
+        const md = weeklyMd();
+        els.weekPreviewCode.textContent = md;
+        els.weekPreview.classList.add("show");
+        const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "learn-not-hoard-weekly-" + Core.toLocalDateKey(new Date()) + ".md";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      });
+
+      els.btnCloseWeek.addEventListener("click", () => els.weekPreview.classList.remove("show"));
+
+      if (loaded.recovered) {
+        banner(els.fAlert, "warn", "检测到本地闭环记录损坏，已安全重置为空记录。");
+      }
+
+      renderV2();
     })();
   </script>
 </body>
