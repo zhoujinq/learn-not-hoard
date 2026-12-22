@@ -29,7 +29,7 @@ const { port } = server.address();
 const baseUrl = "http://127.0.0.1:" + port + "/";
 
 const VIEWPORTS = [
-  { name: "desktop", viewport: { width: 1280, height: 860 } },
+  { name: "desktop", viewport: { width: 1280, height: 900 } },
   { name: "mobile", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }
 ];
 
@@ -298,6 +298,15 @@ async function runViewport(browser, vp) {
     assert.equal(await page.locator("#feynman-record-list .feynman-record").count(), 0);
     assert.equal(await txt("#summary-mat-count"), "0 / 3");
     assert.equal(await page.evaluate(() => localStorage.getItem("learn_not_hoard_loops_v2")), null);
+
+    // ---------- v0.2.1 paired links to learn-by-using-quests ----------
+    const topLink = page.locator("header #pair-link-top");
+    assert.equal(await topLink.isVisible(), true, vp.name + ": header paired link visible");
+    assert.equal(await topLink.getAttribute("href"), "https://zhoujinq.github.io/learn-by-using-quests/");
+    assert.match(await topLink.innerText(), /管住只囤不练留在本页；要生成必须用到知识点、做错有真实后果的情境任务 → 用以促学工作台/);
+    assert.equal(await page.locator("footer #pair-link-bottom a").nth(0).getAttribute("href"), "https://zhoujinq.github.io/learn-by-using-quests/");
+    assert.equal(await page.locator("footer #pair-link-bottom a").nth(1).getAttribute("href"), "https://github.com/zhoujinq/learn-by-using-quests");
+    assert.equal(await page.locator("footer #pair-link-bottom").isVisible(), true, vp.name + ": footer paired link visible");
 
     // ---------- layout: no horizontal overflow ----------
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

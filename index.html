@@ -603,6 +603,19 @@
       gap: 10px;
     }
 
+    /* ===== v0.2.1: paired link to learn-by-using-quests ===== */
+    .pair-row { margin-top: 16px; }
+    .pair-link {
+      display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center;
+      max-width: 100%;
+      background: var(--green-bg); border: 1px solid var(--green-border); border-radius: 999px;
+      padding: 6px 14px; font-size: 13px; line-height: 1.5; text-decoration: none; color: var(--green);
+      overflow-wrap: anywhere;
+    }
+    .pair-link:hover, .pair-link:focus-visible { border-color: var(--green); text-decoration: underline; }
+    .pair-foot { display: inline-flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+    .pair-foot a { color: var(--green); text-decoration: underline; text-underline-offset: 2px; }
+
     /* ===== v0.2.0: Modules D / E / F ===== */
     select {
       width: 100%;
@@ -868,6 +881,10 @@
           <div class="stat-label">实战 / 筹备总分钟</div>
           <div class="stat-value" id="summary-minutes">0m / 0m</div>
         </div>
+      </div>
+
+      <div class="pair-row">
+        <a class="pair-link" id="pair-link-top" href="https://zhoujinq.github.io/learn-by-using-quests/" target="_blank" rel="noopener">配对方法 → 用以促学工作台 learn-by-using-quests：管住只囤不练留在本页；要生成必须用到知识点、做错有真实后果的情境任务 → 用以促学工作台</a>
       </div>
     </header>
 
@@ -1189,6 +1206,7 @@
 
     <footer>
       <span>Learn, Not Hoard · 纯本地离线运行，零外部依赖，数据保存在浏览器 localStorage</span>
+      <span class="pair-foot" id="pair-link-bottom">配对：<a href="https://zhoujinq.github.io/learn-by-using-quests/" target="_blank" rel="noopener">用以促学工作台</a>·<a href="https://github.com/zhoujinq/learn-by-using-quests" target="_blank" rel="noopener">learn-by-using-quests 仓库</a></span>
       <span>五条铁律：资料 ≤ 3 份 · 先交最小产出 · 筹备 ≤ 10 分钟 · 1 消费 = 1 验证 · 禁止无目标建目录 · v0.2：连续输入 ≥ 阈值且零输出即熔断 · 费曼三问全过才算闭环 · 7 天输出占比 ≥ 60%</span>
     </footer>
   </div>

@@ -1,6 +1,6 @@
 # Learn, Not Hoard（反囤积学习工作台）
 
-当前版本：**v0.2.0**
+当前版本：**v0.2.1**
 
 > **核心判断：你沉迷准备学习资料，不是因为你太认真，而是因为你在用「低阻力的筹备感」冒充「高阻力的掌控感」。**
 
@@ -44,6 +44,21 @@ v0.2.0 把「别囤资料」从一次性自检，变成每天可以机械执行�
 
 ---
 
+## 成对项目：learn-by-using-quests（用以促学任务生成器）
+
+v0.2.1 起，本页与 [learn-by-using-quests](https://github.com/zhoujinq/learn-by-using-quests) 组成一对轻耦合的方法：
+
+| 项目 | 负责什么 | 入口 |
+|---|---|---|
+| **learn-not-hoard**（本页） | 管住「只囤不练」：用硬门禁拦住找资料、建目录、收书单的筹备冲动 | [在线工作台](https://zhoujinq.github.io/learn-not-hoard/) |
+| **learn-by-using-quests** | 生成必须用到知识点、做错有真实后果的 L1 → L2 → L3 情境任务并逐项验收 | [在线工作台](https://zhoujinq.github.io/learn-by-using-quests/) · [GitHub 仓库](https://github.com/zhoujinq/learn-by-using-quests) |
+
+> 管住只囤不练留在本页；要生成必须用到知识点、做错有真实后果的情境任务 → [用以促学工作台](https://zhoujinq.github.io/learn-by-using-quests/)。
+
+两个仓库各自独立版本、独立发布，只在页面页头 / 页脚互相放一个轻链接，互不依赖代码或数据。
+
+---
+
 ## 仓库内容
 
 - **`index.html`** — 零外部依赖、纯离线暖纸风单页工作台（直接双击用浏览器打开即可使用，`localStorage` 本地持久化）：
@@ -55,6 +70,8 @@ v0.2.0 把「别囤资料」从一次性自检，变成每天可以机械执行�
   - **模块 F：近 7 天输入 vs 输出对比**（v0.2.0 新增：纯 SVG 分组柱状图展示每日输入分钟 vs 输出分钟，柱顶圆点为当天有效费曼闭环次数；计算 7 天总输出占比并对照 ≥ 60% 目标，支持复制 / 下载 Markdown 周复盘）
 - **`docs/methodology.md`** — 深度拆解「资料准备空虚循环」的 4 个触发机制、5 条硬门禁落地细则，以及「囤积型路径 vs 输出驱动型路径」的真实场景对照手册。
 - **`SKILL.md`** — 跨 Agent 可复用的反囤积学习教练 Skill。装进任意 AI Agent 后，当你忍不住要求「帮我整理最全学习资料 / 找所有必看书单 / 搭一套完整学习体系」时，Agent 会强制拦截，只给 1–3 份最小可用材料 + 1 个 15 分钟内可验收的实战动作。
+- **`CHANGELOG.md`** — 版本变更记录（语义化版本）。
+- **`package.json`** — 版本号与测试脚本（`npm test` / `npm run test:e2e`）。
 - **`tests/`** — 自动化单元测试（`tests/core.test.mjs`）与无头浏览器端到端巡检（`tests/e2e.mjs`）。
 
 ---

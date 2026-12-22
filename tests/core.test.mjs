@@ -559,3 +559,33 @@ test("v0.2.0 privacy scan: repository contains only generic anonymous examples",
   }
   assert.deepEqual(hits, []);
 });
+
+test("v0.2.1 paired link: header and footer link back to learn-by-using-quests with the correct URLs", () => {
+  const header = html.match(/<header class="hero">([\s\S]*?)<\/header>/);
+  const footer = html.match(/<footer>([\s\S]*?)<\/footer>/);
+  assert.ok(header && footer, "header and footer must exist");
+  const top = header[1].match(/<a class="pair-link" id="pair-link-top" href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/);
+  assert.ok(top, "header must contain #pair-link-top");
+  assert.equal(top[1], "https://zhoujinq.github.io/learn-by-using-quests/");
+  assert.match(top[2], /管住只囤不练留在本页；要生成必须用到知识点、做错有真实后果的情境任务 → 用以促学工作台/);
+  const bottom = footer[1].match(/<span class="pair-foot" id="pair-link-bottom">([\s\S]*?)<\/span>/);
+  assert.ok(bottom, "footer must contain #pair-link-bottom");
+  const hrefs = [...bottom[1].matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(hrefs, [
+    "https://zhoujinq.github.io/learn-by-using-quests/",
+    "https://github.com/zhoujinq/learn-by-using-quests"
+  ]);
+  // paired links are plain anchors: no external resource is loaded by the page itself
+  assert.doesNotMatch(html, /<(script|link|img|iframe)[^>]+(src|href)="https?:\/\//i);
+});
+
+test("v0.2.1 version metadata: package.json, README and CHANGELOG agree on 0.2.1", () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
+  assert.equal(pkg.version, "0.2.1");
+  const readme = fs.readFileSync(path.join(repoRoot, "README.md"), "utf8");
+  assert.match(readme, /当前版本：\*\*v0\.2\.1\*\*/);
+  assert.match(readme, /https:\/\/zhoujinq\.github\.io\/learn-by-using-quests\//);
+  assert.match(readme, /https:\/\/github\.com\/zhoujinq\/learn-by-using-quests/);
+  const changelog = fs.readFileSync(path.join(repoRoot, "CHANGELOG.md"), "utf8");
+  assert.match(changelog, /^## \[0\.2\.1\] - \d{4}-\d{2}-\d{2}$/m);
+});
