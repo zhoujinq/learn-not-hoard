@@ -589,3 +589,123 @@ test("v0.2.1 version metadata: package.json, README and CHANGELOG agree on 0.2.1
   const changelog = fs.readFileSync(path.join(repoRoot, "CHANGELOG.md"), "utf8");
   assert.match(changelog, /^## \[0\.2\.1\] - \d{4}-\d{2}-\d{2}$/m);
 });
+// ===================== hardening round =====================
+const GOOD_LOOP = {
+  mechanism: "浏览器再次请求时带上 If-None-Match，服务器比对 ETag 一致就返回 304，不再重传正文。",
+  counterexample: "如果响应内容每次动态生成且字节不同，ETag 会一直变化，此时缓存校验基本不起作用。",
+  exercise: "用 curl -I 连续请求本地静态服务两次，第二次带 If-None-Match，确认返回 304。"
+};
+
+test("hardening: stored logs reject boolean/array/null/object minutes instead of coercing them", () => {
+  for (const bad of [true, false, [5], null, {}, "", "0x10", "Infinity", "NaN"]) {
+    const s = Core.normalizeState({ logs: [{ id: "a", output: "产出", prepMinutes: bad, practiceMinutes: 10 }] });
+    assert.equal(s.logs.length, 0, "prepMinutes=" + JSON.stringify(bad) + " must be dropped");
+  }
+  const ok = Core.normalizeState({ logs: [{ id: "a", output: "产出", prepMinutes: "5", practiceMinutes: 25 }] });
+  assert.equal(ok.logs.length, 1);
+  assert.equal(ok.logs[0].ratio, 83.3);
+  assert.equal(Core.readStrictNumber("1e3"), 1000);
+  assert.equal(Core.readStrictNumber(true), null);
+});
+
+test("hardening: duplicate, missing or non-string ids are made unique so one delete removes one item", () => {
+  const s = Core.normalizeState({
+    materials: [{ id: "dup", title: "A" }, { id: "dup", title: "B" }, { id: 7, title: "C" }],
+    logs: [
+      { id: "L", output: "o1", prepMinutes: 1, practiceMinutes: 2 },
+      { id: "L", output: "o2", prepMinutes: 1, practiceMinutes: 2 },
+      { output: "o3", prepMinutes: 1, practiceMinutes: 2 }
+    ]
+  });
+  assert.equal(new Set(s.materials.map((m) => m.id)).size, 3);
+  assert.equal(new Set(s.logs.map((l) => l.id)).size, 3);
+  assert.equal(Core.removeMaterial(s.materials, "dup").length, 2);
+
+  const loops = Core.normalizeLoopRecords([
+    { ...GOOD_LOOP, id: "R", date: "2026-12-20", inputMinutes: 1, outputMinutes: 5 },
+    { ...GOOD_LOOP, id: "R", date: "2026-12-21", inputMinutes: 1, outputMinutes: 5 },
+    { ...GOOD_LOOP, id: "loop_2", date: "2026-12-22", inputMinutes: 1, outputMinutes: 5 }
+  ]);
+  assert.equal(loops.length, 3);
+  assert.equal(new Set(loops.map((r) => r.id)).size, 3);
+});
+
+test("hardening: stored materials obey the duplicate-title gate and non-string urls are dropped", () => {
+  const s = Core.normalizeState({
+    materials: [{ title: "Same" }, { title: " same " }, { title: "Other", url: { href: "https://x.com" } }]
+  });
+  assert.equal(s.materials.length, 2);
+  assert.equal(s.materials[1].url, "");
+});
+
+test("hardening: oversized record lists and storage payloads are bounded", () => {
+  const logs = Array.from({ length: 5000 }, (_, i) => ({ id: "l" + i, output: "o", prepMinutes: 1, practiceMinutes: 1 }));
+  assert.equal(Core.normalizeState({ logs }).logs.length, Core.MAX_LOGS);
+  const recs = Array.from({ length: 3000 }, (_, i) => ({ ...GOOD_LOOP, id: "r" + i, date: "2026-12-20", inputMinutes: 1, outputMinutes: 2 }));
+  assert.equal(Core.normalizeLoopRecords(recs).length, Core.MAX_LOOP_RECORDS);
+  assert.equal(Core.isOversizedStorage("x".repeat(Core.MAX_STORAGE_CHARS + 1)), true);
+  assert.equal(Core.isOversizedStorage("{}"), false);
+  const big = Core.parseLoopStorage("[" + " ".repeat(Core.MAX_STORAGE_CHARS) + "]");
+  assert.equal(big.recovered, true);
+  assert.equal(big.records.length, 0);
+});
+
+test("hardening: invalid or hostile createdAt values are cleared", () => {
+  const mk = (createdAt) => Core.normalizeState({ logs: [{ output: "o", prepMinutes: 1, practiceMinutes: 2, createdAt }] }).logs[0].createdAt;
+  assert.equal(mk("<img src=x>\n|"), "");
+  assert.equal(mk("not a date"), "");
+  assert.equal(mk(12345), "");
+  assert.equal(mk("2026-12-22T05:30:00Z"), "2026-12-22T05:30:00Z");
+  const added = Core.addSessionLog([], { output: "o", prepMinutes: 1, practiceMinutes: 2, createdAt: "garbage | x" });
+  assert.match(added.item.createdAt, /^\d{4}-\d{2}-\d{2}T/);
+});
+
+test("hardening: prototype-key payloads never pollute Object.prototype", () => {
+  const payload = '{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}},"records":[],"goal":"g"}';
+  Core.normalizeState(JSON.parse(payload));
+  Core.parseLoopStorage(payload);
+  Core.aggregateLast7Days([{ date: "__proto__", inputMinutes: 1, outputMinutes: 1 }, { date: "constructor", inputMinutes: 1, outputMinutes: 1 }], "2026-12-26");
+  assert.equal({}.polluted, undefined);
+  assert.equal(Object.prototype.polluted, undefined);
+});
+
+test("hardening: breaker storage rejects coerced seconds and caps absurd durations", () => {
+  const b = Core.normalizeBreakerState({ inputSec: true, outputSec: [3], streakInputSec: "5", status: "paused" });
+  assert.equal(b.inputSec, 0);
+  assert.equal(b.outputSec, 0);
+  const huge = Core.normalizeBreakerState({ inputSec: 1e15, streakInputSec: 1e15 });
+  assert.equal(huge.inputSec, Core.MAX_BREAKER_SEC);
+  assert.ok(Core.formatClock(huge.streakInputSec).length <= 8);
+  const numeric = Core.normalizeBreakerState({ inputSec: "120", streakInputSec: "60" });
+  assert.equal(numeric.inputSec, 120);
+  assert.equal(numeric.streakInputSec, 60);
+});
+
+test("hardening: loop records reject boolean/array minutes and minutes beyond one day", () => {
+  const base = { ...GOOD_LOOP, date: "2026-12-20" };
+  assert.equal(Core.normalizeLoopRecords([{ ...base, inputMinutes: true, outputMinutes: [5] }]).length, 0);
+  assert.equal(Core.normalizeLoopRecords([{ ...base, inputMinutes: 1, outputMinutes: null }]).length, 0);
+  assert.equal(Core.normalizeLoopRecords([{ ...base, inputMinutes: 1e9, outputMinutes: 5 }]).length, 0);
+  assert.equal(Core.normalizeLoopRecords([{ ...base, inputMinutes: "10", outputMinutes: "5" }]).length, 1);
+  assert.equal(Core.addFeynmanRecord([], { ...GOOD_LOOP, inputMinutes: true, outputMinutes: 5 }).code, "INVALID_MINUTES");
+  assert.equal(Core.addFeynmanRecord([], { ...GOOD_LOOP, inputMinutes: 1, outputMinutes: [5] }).code, "INVALID_MINUTES");
+});
+
+test("hardening: Markdown export neutralizes link injection, raw HTML, backticks and lone CR", () => {
+  const md = Core.exportMarkdown({
+    deliverable: "a\rb ``` <img src=x onerror=alert(1)>",
+    materials: [{ title: "a](javascript:alert(1)) [b", url: "https://example.com/a)b" }],
+    logs: [{ createdAt: "x", prepMinutes: "1|", practiceMinutes: 1, ratio: "<x>|", output: "```\r|", blocker: "c:\\tmp" }]
+  });
+  const link = md.split("\n").find((l) => /^1\. /.test(l));
+  assert.equal(link, "1. [a\\]\\(javascript:alert\\(1\\)\\) \\[b](https://example.com/a%29b)");
+  assert.ok(md.includes(String.fromCharCode(92) + "<img src=x"), "raw HTML must be backslash-escaped");
+  assert.doesNotMatch(md, /\r/);
+  assert.doesNotMatch(md, /[^\\]```/);
+  const row = md.split("\n").find((l) => l.startsWith("| x"));
+  assert.equal(row, "| x | - | 1 | - | \\`\\`\\` \\| | c:\\\\tmp |");
+
+  const week = Core.exportWeeklyMarkdown([{ ...GOOD_LOOP, date: "2026-12-22", topic: "<b>`t`</b>", inputMinutes: "3|", outputMinutes: 5, outputShare: "<i>" }], "2026-12-22", "2026-12-22T00:00:00Z");
+  assert.doesNotMatch(week, /<b>|<i>/);
+  assert.match(week, /输入 - 分钟 \/ 输出 5 分钟（输出占比 -）/);
+});

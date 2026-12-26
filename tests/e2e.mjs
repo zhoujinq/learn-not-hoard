@@ -308,6 +308,89 @@ async function runViewport(browser, vp) {
     assert.equal(await page.locator("footer #pair-link-bottom a").nth(1).getAttribute("href"), "https://github.com/zhoujinq/learn-by-using-quests");
     assert.equal(await page.locator("footer #pair-link-bottom").isVisible(), true, vp.name + ": footer paired link visible");
 
+    // ---------- hardening regression ----------
+    await page.evaluate((good) => {
+      localStorage.setItem("learn_not_hoard_v1", JSON.stringify({
+        materials: [{ id: "dup", title: "资料甲" }, { id: "dup", title: "资料乙" }],
+        logs: [
+          { id: "L", output: "记录一", prepMinutes: 1, practiceMinutes: 2, createdAt: "2026-12-22T05:00:00Z" },
+          { id: "L", output: "记录二", prepMinutes: 1, practiceMinutes: 2, createdAt: "2026-12-22T06:00:00Z" },
+          { id: "bad", output: "布尔耗时", prepMinutes: true, practiceMinutes: 2 }
+        ]
+      }));
+      localStorage.setItem("learn_not_hoard_loops_v2", JSON.stringify({ records: [1, 2].map((i) => ({ ...good, id: "R", date: "2026-12-2" + i, inputMinutes: 1, outputMinutes: 5 })) }));
+    }, GOOD);
+    await page.reload({ waitUntil: "networkidle" });
+    assert.equal(await page.locator("#material-list li.material-item").count(), 2);
+    assert.equal(await page.locator("#log-list .log-item").count(), 2, "boolean minutes log must be dropped");
+    assert.equal(await page.locator(".feynman-record").count(), 2);
+    await page.locator("#material-list button[data-remove-mat]").first().click();
+    assert.equal(await page.locator("#material-list li.material-item").count(), 1, "duplicate material ids: removing one keeps the other");
+    assert.equal(await page.evaluate(() => document.activeElement.matches("#material-list button, #input-mat-title")), true, "focus stays in module B after removal");
+    await page.locator("#log-list button[data-remove-log]").first().click();
+    assert.equal(await page.locator("#log-list .log-item").count(), 1, "duplicate log ids: removing one keeps the other");
+    await page.locator(".feynman-record button[data-remove-loop]").first().click();
+    assert.equal(await page.locator(".feynman-record").count(), 1, "duplicate loop ids: removing one keeps the other");
+
+    // keyboard: checkbox toggle keeps focus; arrow keys move between mode tabs
+    await page.focus('input[data-qid="q3"]');
+    await page.keyboard.press("Space");
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute("data-qid")), "q3", "focus remains on toggled checkbox");
+    assert.equal(await page.isChecked('input[data-qid="q3"]'), true);
+    await page.focus("#mode-practice");
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await page.evaluate(() => document.activeElement.id), "mode-prep");
+    assert.equal(await txt("#timer-display"), "10:00");
+    await page.keyboard.press("ArrowLeft");
+    assert.equal(await page.evaluate(() => document.activeElement.id), "mode-practice");
+    await page.focus("#breaker-mode-input");
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await page.getAttribute("#breaker-panel", "data-mode"), "output");
+    assert.equal(await page.evaluate(() => document.activeElement.id), "breaker-mode-output");
+    await page.keyboard.press("ArrowLeft");
+    assert.equal(await page.getAttribute("#breaker-panel", "data-mode"), "input");
+
+    // Enter submits a material
+    await page.fill("#input-mat-title", "回车添加的资料");
+    await page.focus("#input-mat-title");
+    await page.keyboard.press("Enter");
+    assert.equal(await page.locator("#material-list li.material-item").count(), 2);
+
+    // reset clears leftover drafts
+    await page.fill("#input-log-output", "未保存的草稿");
+    await page.fill("#input-mat-title", "未添加的草稿");
+    await page.click("#btn-reset-all");
+    assert.equal(await page.inputValue("#input-log-output"), "");
+    assert.equal(await page.inputValue("#input-mat-title"), "");
+
+    // wall-clock timers: a throttled interval must not slow the countdown
+    await page.evaluate(() => {
+      const realNow = Date.now.bind(Date);
+      window.__offset = 0;
+      Date.now = () => realNow() + window.__offset;
+    });
+    await page.click("#btn-timer-start");
+    await page.click("#btn-breaker-start");
+    await page.evaluate(() => { window.__offset = 65000; });
+    await page.waitForTimeout(1300);
+    const shown = await txt("#timer-display");
+    assert.ok(["23:55", "23:54", "23:53"].includes(shown), "timer follows wall clock, got " + shown);
+    const breakerShown = await txt("#breaker-input-total");
+    assert.ok(["1:05", "1:06", "1:07"].includes(breakerShown), "breaker follows wall clock, got " + breakerShown);
+    await page.click("#btn-timer-pause");
+    await page.click("#btn-breaker-pause");
+    await page.click("#btn-reset-all");
+
+    // hostile markdown in stored material title renders as text only
+    await page.evaluate(() => {
+      localStorage.setItem("learn_not_hoard_v1", JSON.stringify({ materials: [{ id: "m", title: '<img src=x onerror="window.__xss3=1">', url: "javascript:alert(1)" }] }));
+    });
+    await page.reload({ waitUntil: "networkidle" });
+    assert.equal(await page.locator("#material-list img").count(), 0);
+    assert.equal(await page.locator("#material-list a").count(), 0);
+    assert.equal(await page.evaluate(() => window.__xss3), undefined);
+    await page.click("#btn-reset-all");
+
     // ---------- layout: no horizontal overflow ----------
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(overflow <= 1, "horizontal overflow of " + overflow + "px on " + vp.name);

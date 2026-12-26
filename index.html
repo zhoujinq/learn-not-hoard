@@ -303,9 +303,14 @@
       font-size: 14px;
     }
 
-    input:focus, textarea:focus {
+    input:focus, textarea:focus, select:focus {
       outline: 2px solid rgba(184, 74, 39, 0.25);
       border-color: var(--accent);
+    }
+
+    button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: 2px;
     }
 
     textarea {
@@ -1217,6 +1222,50 @@
 
       const MAX_MATERIALS = 3;
       const STORAGE_KEY = "learn_not_hoard_v1";
+      const MAX_LOGS = 500;
+      const MAX_LOOP_RECORDS = 1000;
+      const MAX_STORAGE_CHARS = 2000000;
+      const MAX_BREAKER_SEC = 7 * 24 * 3600;
+      const MAX_RECORD_MINUTES = 1440;
+      const MAX_LOG_MINUTES = 100000;
+
+      // Strict numeric read: only real numbers or plain decimal strings count.
+      // Booleans, null, arrays, objects and "" would otherwise coerce via Number().
+      function readStrictNumber(value) {
+        if (typeof value === "number") return Number.isFinite(value) ? value : null;
+        if (typeof value === "string") {
+          const t = value.trim();
+          if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(t)) return null;
+          const n = Number(t);
+          return Number.isFinite(n) ? n : null;
+        }
+        return null;
+      }
+
+      function uniqueStoredId(raw, prefix, index, seen) {
+        let id = typeof raw === "string" ? raw.trim().slice(0, 80) : "";
+        if (!id || seen.has(id)) {
+          id = prefix + index;
+          let n = 0;
+          while (seen.has(id)) {
+            n += 1;
+            id = prefix + index + "_" + n;
+          }
+        }
+        seen.add(id);
+        return id;
+      }
+
+      function normalizeTimestamp(value) {
+        if (typeof value !== "string") return "";
+        const t = value.trim();
+        if (!t || t.length > 40 || !/^\d{4}-\d{2}-\d{2}/.test(t) || !Number.isFinite(Date.parse(t))) return "";
+        return t;
+      }
+
+      function isOversizedStorage(rawText) {
+        return typeof rawText === "string" && rawText.length > MAX_STORAGE_CHARS;
+      }
 
       const DIAGNOSTIC_QUESTIONS = [
         {
@@ -1483,7 +1532,7 @@
         }
         const item = {
           id: "log_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7),
-          createdAt: entry && entry.createdAt ? String(entry.createdAt) : new Date().toISOString(),
+          createdAt: (entry && normalizeTimestamp(entry.createdAt)) || new Date().toISOString(),
           prepMinutes: Math.round(prep * 10) / 10,
           practiceMinutes: Math.round(practice * 10) / 10,
           ratio: calc.ratio,
@@ -1521,7 +1570,24 @@
       }
 
       function escapeMdInline(text) {
-        return String(text == null ? "" : text).replace(/\r?\n/g, " ").replace(/\|/g, "\\|").trim();
+        return String(text == null ? "" : text)
+          .replace(/\r\n|\r|\n|\u2028|\u2029/g, " ")
+          .replace(/\\/g, "\\\\")
+          .replace(/([|\`\[\]<>])/g, "\\$1")
+          .trim();
+      }
+
+      function escapeMdLinkText(text) {
+        return escapeMdInline(text).replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+      }
+
+      function escapeMdUrl(url) {
+        return String(url).replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/</g, "%3C").replace(/>/g, "%3E");
+      }
+
+      function mdNumber(value, suffix) {
+        const n = readStrictNumber(value);
+        return n == null ? "-" : String(Math.round(n * 100) / 100) + (suffix || "");
       }
 
       function exportMarkdown(state) {
@@ -1530,7 +1596,7 @@
         const materials = Array.isArray(safeState.materials) ? safeState.materials.slice(0, MAX_MATERIALS) : [];
         const logs = Array.isArray(safeState.logs) ? safeState.logs : [];
         const stats = computeAggregateStats(logs);
-        const nowStr = safeState.exportedAt ? String(safeState.exportedAt) : new Date().toISOString();
+        const nowStr = safeState.exportedAt ? escapeMdInline(safeState.exportedAt) : new Date().toISOString();
 
         const lines = [
           "# Learn, Not Hoard · 反囤积学习日志",
@@ -1553,10 +1619,10 @@
           lines.push("- （暂无锁定资料）");
         } else {
           materials.forEach((m, idx) => {
-            const title = escapeMdInline(m.title);
-            const urlOk = sanitizeUrl(m.url);
+            const title = escapeMdLinkText(m && m.title);
+            const urlOk = sanitizeUrl(m && typeof m.url === "string" ? m.url : "");
             if (urlOk.ok && urlOk.url) {
-              lines.push((idx + 1) + ". [" + title + "](" + urlOk.url + ")");
+              lines.push((idx + 1) + ". [" + title + "](" + escapeMdUrl(urlOk.url) + ")");
             } else {
               lines.push((idx + 1) + ". " + title);
             }
@@ -1582,13 +1648,14 @@
           lines.push("| 时间 | 筹备(m) | 实战(m) | 真实占比 | 真实可验证产出 | 卡点/下次查什么 |");
           lines.push("|---|---:|---:|---:|---|---|");
           for (const log of logs) {
+            const l = log && typeof log === "object" ? log : {};
             lines.push(
-              "| " + escapeMdInline(log.createdAt) +
-              " | " + log.prepMinutes +
-              " | " + log.practiceMinutes +
-              " | " + log.ratio + "%" +
-              " | " + escapeMdInline(log.output) +
-              " | " + (escapeMdInline(log.blocker) || "-") + " |"
+              "| " + escapeMdInline(l.createdAt) +
+              " | " + mdNumber(l.prepMinutes) +
+              " | " + mdNumber(l.practiceMinutes) +
+              " | " + mdNumber(l.ratio, "%") +
+              " | " + escapeMdInline(l.output) +
+              " | " + (escapeMdInline(l.blocker) || "-") + " |"
             );
           }
         }
@@ -1614,30 +1681,39 @@
           ? raw.checkedIds.filter((id) => VALID_Q_IDS.has(id))
           : [];
         const materials = [];
+        const materialIds = new Set();
+        const materialTitles = new Set();
         if (Array.isArray(raw.materials)) {
           for (const m of raw.materials) {
             if (materials.length >= MAX_MATERIALS) break;
             if (m && typeof m.title === "string" && m.title.trim()) {
-              const urlCheck = sanitizeUrl(m.url);
+              const title = m.title.trim().slice(0, 120);
+              // Same hard gate as addMaterial: no duplicate titles.
+              if (materialTitles.has(title.toLowerCase())) continue;
+              materialTitles.add(title.toLowerCase());
+              const urlCheck = sanitizeUrl(typeof m.url === "string" ? m.url : "");
               materials.push({
-                id: typeof m.id === "string" && m.id ? m.id : "mat_" + materials.length,
-                title: m.title.trim().slice(0, 120),
+                id: uniqueStoredId(m.id, "mat_", materials.length, materialIds),
+                title,
                 url: urlCheck.ok ? urlCheck.url : ""
               });
             }
           }
         }
         const logs = [];
+        const logIds = new Set();
         if (Array.isArray(raw.logs)) {
           for (const l of raw.logs) {
+            if (logs.length >= MAX_LOGS) break;
             if (l && typeof l.output === "string" && l.output.trim()) {
-              const prep = Number(l.prepMinutes);
-              const practice = Number(l.practiceMinutes);
+              const prep = readStrictNumber(l.prepMinutes);
+              const practice = readStrictNumber(l.practiceMinutes);
+              if (prep == null || practice == null || prep > MAX_LOG_MINUTES || practice > MAX_LOG_MINUTES) continue;
               const calc = calculateLearningRatio(prep, practice);
               if (calc.ok && calc.total > 0) {
                 logs.push({
-                  id: typeof l.id === "string" && l.id ? l.id : "log_" + logs.length,
-                  createdAt: typeof l.createdAt === "string" ? l.createdAt : "",
+                  id: uniqueStoredId(l.id, "log_", logs.length, logIds),
+                  createdAt: normalizeTimestamp(l.createdAt),
                   prepMinutes: Math.round(prep * 10) / 10,
                   practiceMinutes: Math.round(practice * 10) / 10,
                   ratio: calc.ratio,
@@ -1708,7 +1784,10 @@
       function normalizeBreakerState(raw) {
         const base = createBreakerState(raw && raw.thresholdMin);
         if (!raw || typeof raw !== "object") return base;
-        const num = (v) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Math.floor(Number(v)) : 0);
+        const num = (v) => {
+          const n = readStrictNumber(v);
+          return n != null && n >= 0 ? Math.min(Math.floor(n), MAX_BREAKER_SEC) : 0;
+        };
         base.mode = raw.mode === "output" ? "output" : "input";
         // A running timer never resumes by itself after reload; it comes back paused.
         base.status = raw.status === "running" || raw.status === "paused" ? "paused" : "idle";
@@ -1928,8 +2007,8 @@
 
       function parseMinutesField(value) {
         if (value === "" || value == null) return 0;
-        const n = Number(value);
-        return n;
+        const n = readStrictNumber(value);
+        return n == null ? NaN : n;
       }
 
       function addFeynmanRecord(records, entry, now) {
@@ -1977,18 +2056,21 @@
         if (raw && typeof raw === "object" && !Array.isArray(raw) && Array.isArray(raw.records)) list = raw.records;
         if (!Array.isArray(list)) return [];
         const out = [];
+        const ids = new Set();
         for (const r of list) {
+          if (out.length >= MAX_LOOP_RECORDS) break;
           if (!r || typeof r !== "object") continue;
           if (!isDateKey(r.date)) continue;
-          const input = Number(r.inputMinutes);
-          const output = Number(r.outputMinutes);
-          if (!Number.isFinite(input) || !Number.isFinite(output) || input < 0 || output <= 0) continue;
+          const input = readStrictNumber(r.inputMinutes);
+          const output = readStrictNumber(r.outputMinutes);
+          if (input == null || output == null || input < 0 || output <= 0) continue;
+          if (input > MAX_RECORD_MINUTES || output > MAX_RECORD_MINUTES) continue;
           if (!validateFeynmanCard(r).valid) continue;
           const ratio = computeInputOutputRatio(input, output);
           out.push({
-            id: typeof r.id === "string" && r.id ? r.id.slice(0, 60) : "loop_" + out.length,
+            id: uniqueStoredId(r.id, "loop_", out.length, ids),
             date: r.date,
-            createdAt: typeof r.createdAt === "string" ? r.createdAt.slice(0, 40) : "",
+            createdAt: normalizeTimestamp(r.createdAt),
             topic: typeof r.topic === "string" ? r.topic.slice(0, 140) : "",
             inputMinutes: round1(input),
             outputMinutes: round1(output),
@@ -2003,6 +2085,7 @@
 
       function parseLoopStorage(rawText) {
         if (rawText == null || rawText === "") return { records: [], breaker: null, recovered: false };
+        if (isOversizedStorage(rawText)) return { records: [], breaker: null, recovered: true };
         try {
           const parsed = JSON.parse(rawText);
           if (Array.isArray(parsed)) return { records: normalizeLoopRecords(parsed), breaker: null, recovered: false };
@@ -2190,7 +2273,7 @@
             lines.push(
               "### " + (idx + 1) + ". " + r.date + (r.topic ? " · " + escapeMdInline(r.topic) : ""),
               "",
-              "- 输入 " + r.inputMinutes + " 分钟 / 输出 " + r.outputMinutes + " 分钟（输出占比 " + r.outputShare + "%）",
+              "- 输入 " + mdNumber(r.inputMinutes) + " 分钟 / 输出 " + mdNumber(r.outputMinutes) + " 分钟（输出占比 " + mdNumber(r.outputShare, "%") + "）",
               "- ① 核心机制：" + escapeMdInline(r.mechanism),
               "- ② 反例 / 边界：" + escapeMdInline(r.counterexample),
               "- ③ 最小练习 / 产物：" + escapeMdInline(r.exercise),
@@ -2283,7 +2366,13 @@
         renderWeeklyChartSvg,
         weeklyAdvice,
         exportWeeklyMarkdown,
-        createSampleLoopRecords
+        createSampleLoopRecords,
+        readStrictNumber,
+        isOversizedStorage,
+        MAX_LOGS,
+        MAX_LOOP_RECORDS,
+        MAX_STORAGE_CHARS,
+        MAX_BREAKER_SEC
       };
     })(typeof globalThis !== "undefined" ? globalThis : window);
   </script>
@@ -2297,6 +2386,7 @@
         try {
           const raw = window.localStorage.getItem(Core.STORAGE_KEY);
           if (!raw) return Core.createDefaultState();
+          if (Core.isOversizedStorage(raw)) return Core.createDefaultState();
           return Core.normalizeState(JSON.parse(raw));
         } catch (_err) {
           return Core.createDefaultState();
@@ -2314,6 +2404,9 @@
       let state = loadState();
       let timer = Core.createTimerState("practice");
       let timerInterval = null;
+      // Wall-clock anchor so a throttled background tab does not slow the countdown.
+      let timerAnchorMs = 0;
+      let timerAnchorRemaining = 0;
 
       const els = {
         summaryDiagPill: document.getElementById("summary-diag-pill"),
@@ -2377,6 +2470,8 @@
       }
 
       function renderDiagnostic() {
+        const active = document.activeElement;
+        const focusedQid = active && els.diagQuestions.contains(active) && active.dataset ? active.dataset.qid : null;
         const checkedSet = new Set(state.checkedIds);
         els.diagQuestions.innerHTML = Core.DIAGNOSTIC_QUESTIONS.map((q) => {
           const isChecked = checkedSet.has(q.id);
@@ -2400,6 +2495,12 @@
 
         els.summaryDiagPill.className = "pill " + verdict.level;
         els.summaryDiagPill.textContent = verdict.label;
+
+        // Re-rendering replaces the checkbox nodes; keep keyboard focus on the toggled question.
+        if (focusedQid) {
+          const again = els.diagQuestions.querySelector('input[data-qid="' + focusedQid + '"]');
+          if (again) again.focus({ preventScroll: true });
+        }
       }
 
       function renderBattlefield() {
@@ -2514,11 +2615,35 @@
         renderLogs();
       }
 
+      function syncTimerFromClock() {
+        if (timer.status !== "running") return;
+        const elapsed = Math.floor((Date.now() - timerAnchorMs) / 1000);
+        const target = Math.max(0, timerAnchorRemaining - elapsed);
+        const delta = timer.remainingSec - target;
+        if (delta > 0) timer = Core.tickTimer(timer, delta);
+      }
+
       function stopInterval() {
         if (timerInterval !== null) {
           clearInterval(timerInterval);
           timerInterval = null;
         }
+      }
+
+      function bindTabArrowKeys(tabs) {
+        tabs.forEach((tab, i) => {
+          tab.addEventListener("keydown", (ev) => {
+            let j = -1;
+            if (ev.key === "ArrowRight" || ev.key === "ArrowDown") j = (i + 1) % tabs.length;
+            else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") j = (i - 1 + tabs.length) % tabs.length;
+            else if (ev.key === "Home") j = 0;
+            else if (ev.key === "End") j = tabs.length - 1;
+            if (j < 0) return;
+            ev.preventDefault();
+            tabs[j].focus();
+            tabs[j].click();
+          });
+        });
       }
 
       // Events: Module A
@@ -2552,6 +2677,15 @@
       els.inputGoal.addEventListener("input", syncBattlefieldInputs);
       els.inputFirstStep.addEventListener("input", syncBattlefieldInputs);
 
+      [els.inputMatTitle, els.inputMatUrl].forEach((input) => {
+        input.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter" && !ev.isComposing) {
+            ev.preventDefault();
+            els.btnAddMaterial.click();
+          }
+        });
+      });
+
       els.btnAddMaterial.addEventListener("click", () => {
         const res = Core.addMaterial(state.materials, {
           title: els.inputMatTitle.value,
@@ -2572,14 +2706,20 @@
       els.materialList.addEventListener("click", (ev) => {
         const btn = ev.target.closest("[data-remove-mat]");
         if (!btn) return;
+        const buttons = Array.from(els.materialList.querySelectorAll("[data-remove-mat]"));
+        const idx = buttons.indexOf(btn);
         state.materials = Core.removeMaterial(state.materials, btn.dataset.removeMat);
         hideBanner(els.matAlert);
         saveState(state);
         renderBattlefield();
+        const next = els.materialList.querySelectorAll("[data-remove-mat]");
+        const target = next.length ? next[Math.min(Math.max(idx, 0), next.length - 1)] : els.inputMatTitle;
+        target.focus({ preventScroll: true });
       });
 
       // Events: Module C Timer
       function switchTimerMode(mode) {
+        if (timer.mode === mode) return;
         stopInterval();
         timer = Core.resetTimer(timer, mode);
         renderTimer();
@@ -2587,14 +2727,17 @@
 
       els.modePractice.addEventListener("click", () => switchTimerMode("practice"));
       els.modePrep.addEventListener("click", () => switchTimerMode("prep"));
+      bindTabArrowKeys([els.modePractice, els.modePrep]);
 
       els.btnTimerStart.addEventListener("click", () => {
         if (timer.status === "running") return;
         timer = Core.startTimer(timer);
         renderTimer();
         stopInterval();
+        timerAnchorMs = Date.now();
+        timerAnchorRemaining = timer.remainingSec;
         timerInterval = setInterval(() => {
-          timer = Core.tickTimer(timer, 1);
+          syncTimerFromClock();
           renderTimer();
           if (timer.status === "completed") {
             stopInterval();
@@ -2609,6 +2752,7 @@
       });
 
       els.btnTimerPause.addEventListener("click", () => {
+        syncTimerFromClock();
         stopInterval();
         timer = Core.pauseTimer(timer);
         renderTimer();
@@ -2647,9 +2791,14 @@
       els.logList.addEventListener("click", (ev) => {
         const btn = ev.target.closest("[data-remove-log]");
         if (!btn) return;
+        const buttons = Array.from(els.logList.querySelectorAll("[data-remove-log]"));
+        const idx = buttons.indexOf(btn);
         state.logs = state.logs.filter((l) => l.id !== btn.dataset.removeLog);
         saveState(state);
         renderLogs();
+        const next = els.logList.querySelectorAll("[data-remove-log]");
+        const target = next.length ? next[Math.min(Math.max(idx, 0), next.length - 1)] : els.inputLogOutput;
+        target.focus({ preventScroll: true });
       });
 
       // Export Markdown
@@ -2727,7 +2876,29 @@
         hideBanner(els.matAlert);
         hideBanner(els.logAlert);
         els.mdPreview.classList.remove("show");
+        els.inputMatTitle.value = "";
+        els.inputMatUrl.value = "";
+        els.inputLogOutput.value = "";
+        els.inputLogBlocker.value = "";
+        els.inputPrepMin.value = "5";
+        els.inputPracticeMin.value = "25";
         renderAll();
+      });
+
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible" && timer.status === "running") {
+          syncTimerFromClock();
+          renderTimer();
+          if (timer.status === "completed") {
+            stopInterval();
+            if (timer.mode === "practice") {
+              els.inputPracticeMin.value = String(Math.round(timer.durationSec / 60));
+            } else {
+              els.inputPrepMin.value = String(Math.round(timer.durationSec / 60));
+            }
+            renderLiveRatioPreview();
+          }
+        }
       });
 
       renderAll();
@@ -2811,6 +2982,8 @@
       let records = loaded.records;
       let breaker = loaded.breaker || Core.createBreakerState(15);
       let intervalId = null;
+      let breakerAnchorMs = 0;
+      let breakerCreditedSec = 0;
 
       function persist() {
         try {
@@ -2832,14 +3005,26 @@
         }
       }
 
+      // Credit whole seconds from the wall clock, so background-tab throttling cannot stall the breaker.
+      function syncBreakerFromClock() {
+        if (breaker.status !== "running") return false;
+        const elapsed = Math.floor((Date.now() - breakerAnchorMs) / 1000);
+        const delta = elapsed - breakerCreditedSec;
+        if (delta <= 0) return false;
+        breakerCreditedSec = elapsed;
+        const before = Core.evaluateBreaker(breaker).tripped;
+        breaker = Core.tickBreaker(breaker, delta);
+        const after = Core.evaluateBreaker(breaker).tripped;
+        if (!before && after) persist();
+        return true;
+      }
+
       function startLoop() {
         stopLoop();
+        breakerAnchorMs = Date.now();
+        breakerCreditedSec = 0;
         intervalId = setInterval(() => {
-          const before = Core.evaluateBreaker(breaker).tripped;
-          breaker = Core.tickBreaker(breaker, 1);
-          const after = Core.evaluateBreaker(breaker).tripped;
-          if (!before && after) persist();
-          renderBreaker();
+          if (syncBreakerFromClock()) renderBreaker();
         }, 1000);
       }
 
@@ -3001,6 +3186,10 @@
 
       // ---- Module D events ----
       function setMode(mode) {
+        if (syncBreakerFromClock() && breaker.status === "running") {
+          breakerAnchorMs += breakerCreditedSec * 1000;
+          breakerCreditedSec = 0;
+        }
         breaker = Core.switchBreakerMode(breaker, mode);
         persist();
         renderBreaker();
@@ -3008,6 +3197,23 @@
 
       els.modeInput.addEventListener("click", () => setMode("input"));
       els.modeOutput.addEventListener("click", () => setMode("output"));
+      [els.modeInput, els.modeOutput].forEach((tab, i, tabs) => {
+        tab.addEventListener("keydown", (ev) => {
+          let j = -1;
+          if (ev.key === "ArrowRight" || ev.key === "ArrowDown") j = (i + 1) % tabs.length;
+          else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") j = (i - 1 + tabs.length) % tabs.length;
+          else if (ev.key === "Home") j = 0;
+          else if (ev.key === "End") j = tabs.length - 1;
+          if (j < 0) return;
+          ev.preventDefault();
+          tabs[j].focus();
+          tabs[j].click();
+        });
+      });
+
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible" && syncBreakerFromClock()) renderBreaker();
+      });
       els.btnToOutput.addEventListener("click", () => {
         setMode("output");
         if (breaker.status !== "running") {
@@ -3026,6 +3232,7 @@
       });
 
       els.btnPause.addEventListener("click", () => {
+        syncBreakerFromClock();
         stopLoop();
         breaker = Core.pauseBreaker(breaker);
         persist();
@@ -3062,6 +3269,7 @@
       });
 
       els.btnToFeynman.addEventListener("click", () => {
+        syncBreakerFromClock();
         stopLoop();
         breaker = Core.pauseBreaker(breaker);
         const mins = Core.breakerMinutes(breaker);
@@ -3104,10 +3312,15 @@
       els.recordList.addEventListener("click", (ev) => {
         const btn = ev.target.closest("[data-remove-loop]");
         if (!btn) return;
+        const buttons = Array.from(els.recordList.querySelectorAll("[data-remove-loop]"));
+        const idx = buttons.indexOf(btn);
         records = records.filter((r) => r.id !== btn.dataset.removeLoop);
         persist();
         renderRecords();
         renderWeek();
+        const next = els.recordList.querySelectorAll("[data-remove-loop]");
+        const target = next.length ? next[Math.min(Math.max(idx, 0), next.length - 1)] : els.fMechanism;
+        target.focus({ preventScroll: true });
       });
 
       function loadSampleLoops() {
