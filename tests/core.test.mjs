@@ -709,3 +709,94 @@ test("hardening: Markdown export neutralizes link injection, raw HTML, backticks
   assert.doesNotMatch(week, /<b>|<i>/);
   assert.match(week, /输入 - 分钟 \/ 输出 5 分钟（输出占比 -）/);
 });
+
+
+test("review: 1000 maximally filled loop records (worst-case JSON escaping) serialize and reload without data loss", () => {
+  const ctl = "\u0001"; // JSON.stringify escapes U+0001 as \u0001 (6 chars); lone surrogates expand the same way
+  const worstCreatedAt = "2026-12-22" + ctl.repeat(30); // 40 chars, accepted by Date.parse
+  const mk = (i, fill) => ({
+    id: fill.repeat(76) + String(i).padStart(4, "0"),
+    date: "2026-12-20",
+    createdAt: fill === ctl ? worstCreatedAt : "2026-12-22" + fill.repeat(30),
+    topic: fill.repeat(140),
+    inputMinutes: 0.1,
+    outputMinutes: 1440,
+    mechanism: ("除非" + fill.repeat(600)).slice(0, 600),
+    counterexample: ("但是" + fill.repeat(600)).slice(0, 600),
+    exercise: ("反例" + fill.repeat(600)).slice(0, 600)
+  });
+  const breaker = Core.normalizeBreakerState({ inputSec: 604800, outputSec: 604800, streakInputSec: 604800, status: "paused", mode: "output" });
+
+  const records = Core.normalizeLoopRecords(Array.from({ length: Core.MAX_LOOP_RECORDS }, (_, i) => mk(i, ctl)));
+  assert.equal(records.length, Core.MAX_LOOP_RECORDS);
+  assert.equal(new Set(records.map((r) => r.id)).size, Core.MAX_LOOP_RECORDS);
+  assert.equal(records[0].createdAt, worstCreatedAt);
+  assert.equal(records[0].mechanism.length, 600);
+  const payload = JSON.stringify({ version: 2, records, breaker });
+  // Exact worst case measured: 12,422 chars/record * 1000 + 999 commas + 2 brackets + 149 wrapper/breaker chars.
+  assert.equal(payload.length, 12423150);
+  assert.ok(payload.length > 5000000, "the suggested 5,000,000 limit would still lose this legitimate payload");
+  assert.ok(payload.length <= Core.MAX_STORAGE_CHARS);
+  assert.equal(Core.isOversizedStorage(payload), false);
+  const reloaded = Core.parseLoopStorage(payload);
+  assert.equal(reloaded.recovered, false);
+  assert.equal(reloaded.records.length, Core.MAX_LOOP_RECORDS);
+  assert.deepEqual(reloaded.records, records);
+  assert.deepEqual(reloaded.breaker, breaker);
+
+  // Quote-escaped variant (2x expansion) must also round-trip.
+  const quoted = Core.normalizeLoopRecords(Array.from({ length: Core.MAX_LOOP_RECORDS }, (_, i) => mk(i, '"')));
+  assert.equal(quoted.length, Core.MAX_LOOP_RECORDS);
+  const quotedPayload = JSON.stringify({ version: 2, records: quoted, breaker });
+  assert.deepEqual(Core.parseLoopStorage(quotedPayload).records, quoted);
+
+  // A truly hostile oversized payload is still rejected before parsing.
+  const hostile = "[" + " ".repeat(Core.MAX_STORAGE_CHARS) + "]";
+  assert.equal(Core.isOversizedStorage(hostile), true);
+  const rejected = Core.parseLoopStorage(hostile);
+  assert.equal(rejected.recovered, true);
+  assert.equal(rejected.records.length, 0);
+  const hostileValid = JSON.stringify({ version: 2, records, breaker }) + " ".repeat(Core.MAX_STORAGE_CHARS);
+  assert.equal(Core.parseLoopStorage(hostileValid).recovered, true);
+  assert.equal(Core.parseLoopStorage(hostileValid).records.length, 0);
+});
+
+test("review: addFeynmanRecord and addSessionLog cap their lists at the reload limits", () => {
+  const now = new Date("2026-12-26T10:00:00Z");
+  const records = Core.normalizeLoopRecords(Array.from({ length: Core.MAX_LOOP_RECORDS }, (_, i) => ({ ...GOOD_LOOP, id: "r" + i, date: "2026-12-20", inputMinutes: 1, outputMinutes: 2 })));
+  assert.equal(records.length, Core.MAX_LOOP_RECORDS);
+  const oldestId = records[records.length - 1].id;
+  const added = Core.addFeynmanRecord(records, { ...GOOD_LOOP, inputMinutes: 3, outputMinutes: 9 }, now);
+  assert.equal(added.ok, true);
+  assert.equal(added.records.length, Core.MAX_LOOP_RECORDS);
+  assert.equal(added.records[0].id, added.record.id);
+  assert.equal(added.records.some((r) => r.id === oldestId), false);
+  const rejected = Core.addFeynmanRecord(records, { ...GOOD_LOOP, outputMinutes: 0 }, now);
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.records.length, Core.MAX_LOOP_RECORDS);
+
+  const logs = Core.normalizeState({ logs: Array.from({ length: Core.MAX_LOGS }, (_, i) => ({ id: "l" + i, output: "o", prepMinutes: 1, practiceMinutes: 2 })) }).logs;
+  assert.equal(logs.length, Core.MAX_LOGS);
+  const oldestLog = logs[logs.length - 1].id;
+  const addedLog = Core.addSessionLog(logs, { output: "新产出", prepMinutes: 1, practiceMinutes: 2 });
+  assert.equal(addedLog.ok, true);
+  assert.equal(addedLog.logs.length, Core.MAX_LOGS);
+  assert.equal(addedLog.logs[0].id, addedLog.item.id);
+  assert.equal(addedLog.logs.some((l) => l.id === oldestLog), false);
+});
+
+test("review: normalizeTimestamp rejects impossible calendar dates but keeps valid ISO timestamps", () => {
+  const mk = (createdAt) => Core.normalizeState({ logs: [{ output: "o", prepMinutes: 1, practiceMinutes: 2, createdAt }] }).logs[0].createdAt;
+  for (const bad of ["2026-02-31", "2026-04-31", "2025-02-29", "1900-02-29", "2026-02-31T00:00:00Z", "2026-06-31T12:00:00+08:00", "2026-13-01", "2026-00-10", "2026-01-00", "2026-04-31 10:00:00 GMT+0800"]) {
+    assert.equal(mk(bad), "", bad + " must be cleared");
+  }
+  for (const good of ["2024-02-29", "2000-02-29", "2024-02-29T23:59:59.999Z", "2026-12-22", "2026-12-22T05:30:00Z", "2026-12-22T05:30:00.000+08:00", "2026-12-31", "2026-01-31T00:00"]) {
+    assert.equal(mk(good), good, good + " must be kept");
+  }
+  const loop = (createdAt) => Core.normalizeLoopRecords([{ ...GOOD_LOOP, date: "2026-12-20", inputMinutes: 1, outputMinutes: 2, createdAt }])[0].createdAt;
+  assert.equal(loop("2026-02-31T08:00:00Z"), "");
+  assert.equal(loop("2024-02-29T08:00:00Z"), "2024-02-29T08:00:00Z");
+  const added = Core.addSessionLog([], { output: "o", prepMinutes: 1, practiceMinutes: 2, createdAt: "2025-02-29" });
+  assert.notEqual(added.item.createdAt, "2025-02-29");
+  assert.match(added.item.createdAt, /^\d{4}-\d{2}-\d{2}T/);
+});

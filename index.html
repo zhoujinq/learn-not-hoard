@@ -1224,7 +1224,10 @@
       const STORAGE_KEY = "learn_not_hoard_v1";
       const MAX_LOGS = 500;
       const MAX_LOOP_RECORDS = 1000;
-      const MAX_STORAGE_CHARS = 2000000;
+      // Must exceed the worst-case JSON.stringify size of MAX_LOOP_RECORDS fully filled loop records.
+      // Worst case is 12,423,150 chars: control chars / lone surrogates escape to \uXXXX (6 chars each), and
+      // Date.parse accepts trailing control chars in createdAt. 20,000,000 leaves headroom; 5,000,000 would not.
+      const MAX_STORAGE_CHARS = 20000000;
       const MAX_BREAKER_SEC = 7 * 24 * 3600;
       const MAX_RECORD_MINUTES = 1440;
       const MAX_LOG_MINUTES = 100000;
@@ -1260,6 +1263,13 @@
         if (typeof value !== "string") return "";
         const t = value.trim();
         if (!t || t.length > 40 || !/^\d{4}-\d{2}-\d{2}/.test(t) || !Number.isFinite(Date.parse(t))) return "";
+        // Date.parse rolls impossible calendar dates over (2026-02-31 -> Mar 3); require the Y-M-D to round-trip.
+        const y = Number(t.slice(0, 4));
+        const m = Number(t.slice(5, 7));
+        const d = Number(t.slice(8, 10));
+        const cal = new Date(0);
+        cal.setUTCFullYear(y, m - 1, d);
+        if (cal.getUTCFullYear() !== y || cal.getUTCMonth() !== m - 1 || cal.getUTCDate() !== d) return "";
         return t;
       }
 
@@ -1543,6 +1553,8 @@
           deliverable: String(entry && entry.deliverable != null ? entry.deliverable : "").trim().slice(0, 200)
         };
         list.unshift(item);
+        // Newest first, so keep the newest MAX_LOGS (same bound normalizeState applies on reload).
+        if (list.length > MAX_LOGS) list.length = MAX_LOGS;
         return { ok: true, code: "OK", item, logs: list };
       }
 
@@ -2048,6 +2060,8 @@
           exercise: String(src.exercise).trim().slice(0, 600)
         };
         list.unshift(record);
+        // Newest first, so keep the newest MAX_LOOP_RECORDS (same bound normalizeLoopRecords applies on reload).
+        if (list.length > MAX_LOOP_RECORDS) list.length = MAX_LOOP_RECORDS;
         return { ok: true, code: "OK", record, records: list };
       }
 
