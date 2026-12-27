@@ -800,3 +800,64 @@ test("review: normalizeTimestamp rejects impossible calendar dates but keeps val
   assert.notEqual(added.item.createdAt, "2025-02-29");
   assert.match(added.item.createdAt, /^\d{4}-\d{2}-\d{2}T/);
 });
+
+test("round40: formatLocalTimestamp shows stored UTC instants in local time", () => {
+  assert.equal(typeof Core.formatLocalTimestamp, "function");
+  const prev = process.env.TZ;
+  try {
+    process.env.TZ = "Asia/Shanghai";
+    // 00:30 local on 2026-12-28 is 16:30 UTC on the previous day.
+    assert.equal(Core.formatLocalTimestamp("2026-12-27T16:30:00.000Z"), "2026-12-28 00:30");
+    assert.equal(Core.formatLocalTimestamp("2026-12-27T16:30:00+00:00"), "2026-12-28 00:30");
+    assert.equal(Core.formatLocalTimestamp("2026-12-28T00:30:00+08:00"), "2026-12-28 00:30");
+    // Zone-less and date-only values are already local wall time.
+    assert.equal(Core.formatLocalTimestamp("2026-12-28T00:30:00"), "2026-12-28 00:30");
+    assert.equal(Core.formatLocalTimestamp("2026-12-28"), "2026-12-28");
+    assert.equal(Core.formatLocalTimestamp(""), "");
+    process.env.TZ = "America/New_York";
+    assert.equal(Core.formatLocalTimestamp("2026-12-28T03:15:00.000Z"), "2026-12-27 22:15");
+  } finally {
+    if (prev === undefined) delete process.env.TZ;
+    else process.env.TZ = prev;
+  }
+});
+
+test("round40: mergeStoredStates keeps edits made by another tab", () => {
+  assert.equal(typeof Core.mergeStoredStates, "function");
+  const log = (id, output) => ({ id, output, prepMinutes: 1, practiceMinutes: 2, createdAt: "2026-12-22T05:00:00Z" });
+  const base = Core.normalizeState({ goal: "旧目标", logs: [log("l1", "原有")] });
+  const local = Core.normalizeState({ goal: "旧目标", logs: [log("lB", "B 新增"), log("l1", "原有")] });
+  const stored = Core.normalizeState({ goal: "A 改的目标", checkedIds: ["q1"], logs: [log("lA", "A 新增"), log("l1", "原有")] });
+  const merged = Core.mergeStoredStates(base, local, stored);
+  assert.equal(merged.logs.map((l) => l.id).join(","), "lB,lA,l1");
+  assert.equal(merged.goal, "A 改的目标", "unchanged local field takes the other tab's value");
+  assert.equal(merged.checkedIds.join(","), "q1");
+
+  // Local deletion is kept; local field edits win over the other tab.
+  const localDel = Core.normalizeState({ goal: "B 改的目标", logs: [] });
+  const mergedDel = Core.mergeStoredStates(base, localDel, stored);
+  assert.equal(mergedDel.logs.map((l) => l.id).join(","), "lA");
+  assert.equal(mergedDel.goal, "B 改的目标");
+
+  // Other tab deleted l1: not resurrected.
+  const storedNoL1 = Core.normalizeState({ logs: [log("lA", "A 新增")] });
+  assert.equal(Core.mergeStoredStates(base, local, storedNoL1).logs.map((l) => l.id).join(","), "lB,lA");
+
+  // Materials: union respects the 3-item cap and the duplicate-title gate.
+  const mBase = Core.normalizeState({ materials: [{ id: "m1", title: "甲" }] });
+  const mLocal = Core.normalizeState({ materials: [{ id: "m1", title: "甲" }, { id: "mB", title: "乙" }] });
+  const mStored = Core.normalizeState({ materials: [{ id: "m1", title: "甲" }, { id: "mA", title: "丙" }] });
+  assert.equal(Core.mergeStoredStates(mBase, mLocal, mStored).materials.map((m) => m.id).join(","), "m1,mA,mB");
+  const mStoredDup = Core.normalizeState({ materials: [{ id: "m1", title: "甲" }, { id: "mA2", title: "乙" }] });
+  assert.equal(Core.mergeStoredStates(mBase, mLocal, mStoredDup).materials.map((m) => m.title).join(","), "甲,乙");
+});
+
+test("round40: mergeLoopRecords keeps records added by another tab and honours deletions", () => {
+  assert.equal(typeof Core.mergeLoopRecords, "function");
+  const rec = (id) => ({ id });
+  assert.equal(Core.mergeLoopRecords([rec("r1")], [rec("rB"), rec("r1")], [rec("rA"), rec("r1")]).map((r) => r.id).join(","), "rB,rA,r1");
+  assert.equal(Core.mergeLoopRecords([rec("r1")], [], [rec("rA"), rec("r1")]).map((r) => r.id).join(","), "rA");
+  assert.equal(Core.mergeLoopRecords([rec("r1")], [rec("r1")], []).length, 0, "other tab reset wins when local unchanged");
+  const many = Array.from({ length: Core.MAX_LOOP_RECORDS }, (_, i) => rec("s" + i));
+  assert.equal(Core.mergeLoopRecords([], [rec("n")], many).length, Core.MAX_LOOP_RECORDS);
+});

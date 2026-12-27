@@ -391,6 +391,88 @@ async function runViewport(browser, vp) {
     assert.equal(await page.evaluate(() => window.__xss3), undefined);
     await page.click("#btn-reset-all");
 
+    // ---------- round40: storage failures, multiple tabs, local-time display ----------
+    {
+      const ttxt = async (pg, sel) => ((await pg.textContent(sel)) || "").trim();
+      const fresh = async (ctx) => {
+        const pg = await ctx.newPage();
+        pg.on("pageerror", (err) => pageErrors.push(String(err)));
+        await pg.goto(baseUrl, { waitUntil: "networkidle" });
+        return pg;
+      };
+      const tz = await browser.newContext({ ...vp, viewport: vp.viewport, timezoneId: "Asia/Shanghai", acceptDownloads: true });
+
+      // Log timestamps are stored as UTC instants; 16:30Z is 00:30 the next day in UTC+8.
+      const tp = await fresh(tz);
+      await tp.evaluate(() => {
+        localStorage.clear();
+        localStorage.setItem("learn_not_hoard_v1", JSON.stringify({ logs: [{ id: "night", output: "凌晨产出", prepMinutes: 1, practiceMinutes: 2, createdAt: "2026-12-27T16:30:00.000Z" }] }));
+      });
+      await tp.reload({ waitUntil: "networkidle" });
+      assert.match(await ttxt(tp, "#log-list .log-head"), /^2026-12-28 00:30 /, "log time is shown in local time");
+      await tp.click("#btn-copy-md");
+      assert.match(await ttxt(tp, "#md-preview-code"), /\| 2026-12-28 00:30 \|/, "exported log time is local");
+
+      // Download filename uses the local date (00:30 on 12-28 local is still 12-27 in UTC).
+      await tp.clock.install({ time: new Date("2026-12-27T16:30:00.000Z") });
+      await tp.reload({ waitUntil: "networkidle" });
+      const [dl] = await Promise.all([tp.waitForEvent("download"), tp.click("#btn-download-md")]);
+      assert.equal(dl.suggestedFilename(), "learn-not-hoard-log-2026-12-28.md", "log download filename uses local date");
+      await tz.close();
+
+      // Writes that fail (quota / storage disabled) must not be reported as saved.
+      const fq = await browser.newContext({ ...vp, viewport: vp.viewport });
+      const qp = await fq.newPage();
+      qp.on("pageerror", (err) => pageErrors.push(String(err)));
+      await qp.addInitScript(() => {
+        Storage.prototype.setItem = function () { throw new DOMException("quota", "QuotaExceededError"); };
+      });
+      await qp.goto(baseUrl, { waitUntil: "networkidle" });
+      await qp.fill("#input-log-output", "配额满时的产出");
+      await qp.click("#btn-save-log");
+      const logAlert = qp.locator("#log-alert");
+      assert.match((await logAlert.textContent()).trim(), /写入失败/, "failed write is reported");
+      assert.match((await logAlert.textContent()).trim(), /写入失败/);
+      assert.match(await logAlert.getAttribute("class"), /warn|error/);
+      await qp.fill("#input-mat-title", "配额满时的资料");
+      await qp.click("#btn-add-material");
+      assert.match((await qp.textContent("#mat-alert")).trim(), /写入失败/);
+      await fq.close();
+
+      // Two open tabs: a save in one tab must not drop what the other tab saved.
+      const mt = await browser.newContext({ ...vp, viewport: vp.viewport });
+      const tabA = await fresh(mt);
+      await tabA.evaluate(() => localStorage.clear());
+      await tabA.reload({ waitUntil: "networkidle" });
+      const tabB = await fresh(mt);
+      await tabA.fill("#input-log-output", "标签A产出");
+      await tabA.click("#btn-save-log");
+      await tabB.fill("#input-log-output", "标签B产出");
+      await tabB.click("#btn-save-log");
+      const outputs = await tabA.evaluate(() => JSON.parse(localStorage.getItem("learn_not_hoard_v1")).logs.map((l) => l.output));
+      assert.deepEqual([...outputs].sort(), ["标签A产出", "标签B产出"], "second tab must not overwrite the first tab's log");
+      await tabA.waitForFunction(() => document.querySelectorAll("#log-list .log-item").length === 2, null, { timeout: 3000 }).catch(() => {});
+      assert.equal(await tabA.locator("#log-list .log-item").count(), 2, "first tab shows the other tab's log");
+
+      await tabB.fill("#input-mat-title", "标签B资料");
+      await tabB.click("#btn-add-material");
+      await tabA.fill("#input-mat-title", "标签A资料");
+      await tabA.click("#btn-add-material");
+      const titles = await tabA.evaluate(() => JSON.parse(localStorage.getItem("learn_not_hoard_v1")).materials.map((m) => m.title));
+      assert.deepEqual([...titles].sort(), ["标签A资料", "标签B资料"], "materials from both tabs survive");
+
+      // Deleting in one tab is not undone by a later save in the other tab.
+      await tabB.reload({ waitUntil: "networkidle" });
+      await tabA.reload({ waitUntil: "networkidle" });
+      await tabB.locator("#log-list .log-item", { hasText: "标签B产出" }).locator("button[data-remove-log]").click();
+      await tabA.fill("#input-goal", "标签A改目标");
+      await tabA.waitForTimeout(100);
+      const afterDelete = await tabA.evaluate(() => JSON.parse(localStorage.getItem("learn_not_hoard_v1")));
+      assert.deepEqual(afterDelete.logs.map((l) => l.output), ["标签A产出"], "deletion in the other tab stays deleted");
+      assert.equal(afterDelete.goal, "标签A改目标");
+      await mt.close();
+    }
+
     // ---------- layout: no horizontal overflow ----------
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(overflow <= 1, "horizontal overflow of " + overflow + "px on " + vp.name);

@@ -1581,6 +1581,19 @@
         };
       }
 
+      // Stored createdAt values are UTC instants (toISOString); show them in the viewer's local time.
+      // Zone-less and date-only strings are already local wall time and are kept as written.
+      function formatLocalTimestamp(value) {
+        const t = typeof value === "string" ? value.trim() : "";
+        if (!t) return "";
+        if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
+        if (!/(?:Z|[+-]\d{2}:?\d{2})$/i.test(t)) return t.replace("T", " ").slice(0, 16);
+        const d = new Date(t);
+        if (isNaN(d.getTime())) return t.replace("T", " ").slice(0, 16);
+        const pad = (n) => String(n).padStart(2, "0");
+        return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+      }
+
       function escapeMdInline(text) {
         return String(text == null ? "" : text)
           .replace(/\r\n|\r|\n|\u2028|\u2029/g, " ")
@@ -1613,7 +1626,7 @@
         const lines = [
           "# Learn, Not Hoard · 反囤积学习日志",
           "",
-          "- 导出时间：" + nowStr,
+          "- 导出时间：" + (safeState.exportedAt ? nowStr : formatLocalTimestamp(nowStr)),
           "- 当前急诊状态：**" + diag.label + "**（命中 " + diag.score + "/" + diag.max + " 项）",
           "- 止损动作：" + diag.stopLossAction,
           "",
@@ -1662,7 +1675,7 @@
           for (const log of logs) {
             const l = log && typeof log === "object" ? log : {};
             lines.push(
-              "| " + escapeMdInline(l.createdAt) +
+              "| " + escapeMdInline(formatLocalTimestamp(l.createdAt)) +
               " | " + mdNumber(l.prepMinutes) +
               " | " + mdNumber(l.practiceMinutes) +
               " | " + mdNumber(l.ratio, "%") +
@@ -1749,6 +1762,68 @@
         };
       }
 
+
+      // Three-way merge of an id list (newest first or insertion order) edited in two tabs.
+      // Items this tab deleted (in base, gone from local) are removed; items the other tab deleted
+      // (in base, gone from stored) are not resurrected; additions from both tabs are kept.
+      function mergeStoredLists(base, local, stored, newestFirst) {
+        const baseList = Array.isArray(base) ? base : [];
+        const localList = Array.isArray(local) ? local : [];
+        const storedList = Array.isArray(stored) ? stored : [];
+        const ids = (list) => new Set(list.filter((x) => x && typeof x === "object").map((x) => x.id));
+        const baseIds = ids(baseList);
+        const localIds = ids(localList);
+        const addedLocally = localList.filter((x) => x && typeof x === "object" && !baseIds.has(x.id));
+        const keptStored = storedList.filter((x) => x && typeof x === "object" && !(baseIds.has(x.id) && !localIds.has(x.id)));
+        const out = [];
+        const seen = new Set();
+        const push = (item) => {
+          if (seen.has(item.id)) return;
+          seen.add(item.id);
+          out.push(item);
+        };
+        if (newestFirst) {
+          addedLocally.forEach(push);
+          keptStored.forEach(push);
+        } else {
+          keptStored.forEach(push);
+          addedLocally.forEach(push);
+        }
+        return out;
+      }
+
+      function sameValue(a, b) {
+        return JSON.stringify(a) === JSON.stringify(b);
+      }
+
+      // Merge this tab's state with what another tab has written since this tab last read or wrote storage.
+      function mergeStoredStates(base, local, stored) {
+        const b = normalizeState(base);
+        const l = normalizeState(local);
+        const s = normalizeState(stored);
+        const pick = (key) => (sameValue(l[key], b[key]) ? s[key] : l[key]);
+        const materials = [];
+        const titles = new Set();
+        for (const m of mergeStoredLists(b.materials, l.materials, s.materials, false)) {
+          const key = String(m.title).trim().toLowerCase();
+          if (titles.has(key) || materials.length >= MAX_MATERIALS) continue;
+          titles.add(key);
+          materials.push(m);
+        }
+        const logs = mergeStoredLists(b.logs, l.logs, s.logs, true).slice(0, MAX_LOGS);
+        return {
+          checkedIds: pick("checkedIds"),
+          goal: pick("goal"),
+          deliverable: pick("deliverable"),
+          firstStep: pick("firstStep"),
+          materials,
+          logs
+        };
+      }
+
+      function mergeLoopRecords(base, local, stored) {
+        return mergeStoredLists(base, local, stored, true).slice(0, MAX_LOOP_RECORDS);
+      }
 
       // ===================== v0.2.0 pure logic =====================
       const LOOP_STORAGE_KEY = "learn_not_hoard_loops_v2";
@@ -2383,6 +2458,9 @@
         createSampleLoopRecords,
         readStrictNumber,
         isOversizedStorage,
+        formatLocalTimestamp,
+        mergeStoredStates,
+        mergeLoopRecords,
         MAX_LOGS,
         MAX_LOOP_RECORDS,
         MAX_STORAGE_CHARS,
@@ -2396,26 +2474,56 @@
       "use strict";
       const Core = window.LearnNotHoard;
 
-      function loadState() {
+      const STORAGE_WRITE_FAILED = "本地存储写入失败（可能被浏览器禁用或空间已满）：本次更改只保留在当前页面，刷新或关闭后会丢失。";
+
+      // Reads the stored workbench. status: "ok" (missing key counts as ok), "corrupt" or "unavailable".
+      function readStored() {
+        let raw;
         try {
-          const raw = window.localStorage.getItem(Core.STORAGE_KEY);
-          if (!raw) return Core.createDefaultState();
-          if (Core.isOversizedStorage(raw)) return Core.createDefaultState();
-          return Core.normalizeState(JSON.parse(raw));
+          raw = window.localStorage.getItem(Core.STORAGE_KEY);
         } catch (_err) {
-          return Core.createDefaultState();
+          return { status: "unavailable", state: null };
+        }
+        if (raw == null || raw === "") return { status: "ok", state: Core.createDefaultState() };
+        if (Core.isOversizedStorage(raw)) return { status: "corrupt", state: null };
+        try {
+          const parsed = JSON.parse(raw);
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { status: "corrupt", state: null };
+          return { status: "ok", state: Core.normalizeState(parsed) };
+        } catch (_err) {
+          return { status: "corrupt", state: null };
         }
       }
 
-      function saveState(next) {
-        try {
-          window.localStorage.setItem(Core.STORAGE_KEY, JSON.stringify(next));
-        } catch (_err) {
-          // Ignore quota/private-mode storage errors cleanly
-        }
+      function cloneState(value) {
+        return JSON.parse(JSON.stringify(value));
       }
 
-      let state = loadState();
+      const loadedState = readStored();
+      let state = loadedState.state || Core.createDefaultState();
+      let storedStateCorrupt = loadedState.status === "corrupt";
+      // What this tab last read from or wrote to storage; the merge base for concurrent edits in other tabs.
+      let syncedState = cloneState(state);
+
+      // Returns true only when the data really reached localStorage.
+      // replace=true writes next as-is (sample load, reset); otherwise edits from other tabs are merged in.
+      function saveState(next, replace) {
+        let toWrite = next;
+        if (!replace) {
+          const stored = readStored();
+          if (stored.status === "ok") toWrite = Core.mergeStoredStates(syncedState, next, stored.state);
+        }
+        try {
+          window.localStorage.setItem(Core.STORAGE_KEY, JSON.stringify(toWrite));
+        } catch (_err) {
+          state = next;
+          return false;
+        }
+        state = toWrite;
+        syncedState = cloneState(toWrite);
+        storedStateCorrupt = false;
+        return true;
+      }
       let timer = Core.createTimerState("practice");
       let timerInterval = null;
       // Wall-clock anchor so a throttled background tab does not slow the countdown.
@@ -2603,7 +2711,7 @@
             const blockerHtml = log.blocker
               ? '<div class="log-blocker"><strong>暴露卡点：</strong>' + Core.escapeHtml(log.blocker) + "</div>"
               : "";
-            const timeLabel = log.createdAt ? log.createdAt.replace("T", " ").slice(0, 16) : "";
+            const timeLabel = Core.formatLocalTimestamp(log.createdAt);
             return (
               '<article class="log-item">' +
                 '<div class="log-head">' +
@@ -2669,13 +2777,13 @@
         if (target.checked) set.add(qid);
         else set.delete(qid);
         state.checkedIds = Array.from(set);
-        saveState(state);
+        if (!saveState(state)) showBanner(els.logAlert, "warn", STORAGE_WRITE_FAILED);
         renderDiagnostic();
       });
 
       els.btnClearDiag.addEventListener("click", () => {
         state.checkedIds = [];
-        saveState(state);
+        if (!saveState(state)) showBanner(els.logAlert, "warn", STORAGE_WRITE_FAILED);
         renderDiagnostic();
       });
 
@@ -2684,7 +2792,7 @@
         state.deliverable = els.inputDeliverable.value.slice(0, 200);
         state.goal = els.inputGoal.value.slice(0, 140);
         state.firstStep = els.inputFirstStep.value.slice(0, 160);
-        saveState(state);
+        if (!saveState(state)) showBanner(els.matAlert, "warn", STORAGE_WRITE_FAILED);
       }
 
       els.inputDeliverable.addEventListener("input", syncBattlefieldInputs);
@@ -2709,11 +2817,11 @@
           showBanner(els.matAlert, "error", res.error);
           return;
         }
-        hideBanner(els.matAlert);
         state.materials = res.materials;
         els.inputMatTitle.value = "";
         els.inputMatUrl.value = "";
-        saveState(state);
+        if (saveState(state)) hideBanner(els.matAlert);
+        else showBanner(els.matAlert, "warn", "已添加，但" + STORAGE_WRITE_FAILED);
         renderBattlefield();
       });
 
@@ -2723,8 +2831,8 @@
         const buttons = Array.from(els.materialList.querySelectorAll("[data-remove-mat]"));
         const idx = buttons.indexOf(btn);
         state.materials = Core.removeMaterial(state.materials, btn.dataset.removeMat);
-        hideBanner(els.matAlert);
-        saveState(state);
+        if (saveState(state)) hideBanner(els.matAlert);
+        else showBanner(els.matAlert, "warn", "已移除，但" + STORAGE_WRITE_FAILED);
         renderBattlefield();
         const next = els.materialList.querySelectorAll("[data-remove-mat]");
         const target = next.length ? next[Math.min(Math.max(idx, 0), next.length - 1)] : els.inputMatTitle;
@@ -2797,8 +2905,11 @@
         state.logs = res.logs;
         els.inputLogOutput.value = "";
         els.inputLogBlocker.value = "";
-        saveState(state);
-        showBanner(els.logAlert, "ok", "已记账！本次真实学习占比 " + res.item.ratio + "%。");
+        if (saveState(state)) {
+          showBanner(els.logAlert, "ok", "已记账！本次真实学习占比 " + res.item.ratio + "%。");
+        } else {
+          showBanner(els.logAlert, "warn", "已记账，但" + STORAGE_WRITE_FAILED);
+        }
         renderLogs();
       });
 
@@ -2808,7 +2919,8 @@
         const buttons = Array.from(els.logList.querySelectorAll("[data-remove-log]"));
         const idx = buttons.indexOf(btn);
         state.logs = state.logs.filter((l) => l.id !== btn.dataset.removeLog);
-        saveState(state);
+        if (saveState(state)) hideBanner(els.logAlert);
+        else showBanner(els.logAlert, "warn", "已删除，但" + STORAGE_WRITE_FAILED);
         renderLogs();
         const next = els.logList.querySelectorAll("[data-remove-log]");
         const target = next.length ? next[Math.min(Math.max(idx, 0), next.length - 1)] : els.inputLogOutput;
@@ -2840,7 +2952,7 @@
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = "learn-not-hoard-log-" + new Date().toISOString().slice(0, 10) + ".md";
+        a.download = "learn-not-hoard-log-" + Core.toLocalDateKey(new Date()) + ".md";
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -2876,8 +2988,9 @@
             }
           ]
         });
-        saveState(state);
-        hideBanner(els.matAlert);
+        const saved = saveState(state, true);
+        if (saved) hideBanner(els.matAlert);
+        else showBanner(els.matAlert, "warn", "已填入示例，但" + STORAGE_WRITE_FAILED);
         hideBanner(els.logAlert);
         renderAll();
       });
@@ -2886,8 +2999,9 @@
         stopInterval();
         state = Core.createDefaultState();
         timer = Core.createTimerState("practice");
-        saveState(state);
-        hideBanner(els.matAlert);
+        const saved = saveState(state, true);
+        if (saved) hideBanner(els.matAlert);
+        else showBanner(els.matAlert, "warn", "已清空当前页面，但" + STORAGE_WRITE_FAILED);
         hideBanner(els.logAlert);
         els.mdPreview.classList.remove("show");
         els.inputMatTitle.value = "";
@@ -2915,7 +3029,23 @@
         }
       });
 
+      // Another tab changed the workbench: adopt its stored copy so this tab does not show stale data.
+      window.addEventListener("storage", (ev) => {
+        if (ev.storageArea && ev.storageArea !== window.localStorage) return;
+        if (ev.key !== null && ev.key !== Core.STORAGE_KEY) return;
+        const stored = readStored();
+        if (stored.status !== "ok") return;
+        state = stored.state;
+        syncedState = cloneState(state);
+        renderDiagnostic();
+        renderBattlefield();
+        renderLogs();
+      });
+
       renderAll();
+      if (storedStateCorrupt) {
+        showBanner(els.logAlert, "warn", "检测到本地工作台数据损坏，已按空数据打开。");
+      }
     })();
   </script>
 
@@ -2985,11 +3115,13 @@
       };
 
       function readStorage() {
+        let raw;
         try {
-          return Core.parseLoopStorage(window.localStorage.getItem(Core.LOOP_STORAGE_KEY));
+          raw = window.localStorage.getItem(Core.LOOP_STORAGE_KEY);
         } catch (_err) {
-          return { records: [], breaker: null, recovered: true };
+          return { records: [], breaker: null, recovered: false, unavailable: true };
         }
+        return Core.parseLoopStorage(raw);
       }
 
       const loaded = readStorage();
@@ -2998,13 +3130,40 @@
       let intervalId = null;
       let breakerAnchorMs = 0;
       let breakerCreditedSec = 0;
+      const clone = (value) => JSON.parse(JSON.stringify(value));
+      // What this tab last read from or wrote to loop storage; the merge base for edits made in other tabs.
+      let syncedRecords = clone(records);
+      let syncedBreaker = clone(breaker);
+      const LOOP_WRITE_FAILED = "本地存储写入失败（可能被浏览器禁用或空间已满）：本次更改只保留在当前页面，刷新或关闭后会丢失。";
 
-      function persist() {
-        try {
-          window.localStorage.setItem(Core.LOOP_STORAGE_KEY, JSON.stringify({ version: 2, records, breaker }));
-        } catch (_err) {
-          // Ignore quota / private-mode errors cleanly
+      function breakerSnapshot(b) {
+        return { mode: b.mode, thresholdMin: b.thresholdMin, inputSec: b.inputSec, outputSec: b.outputSec, streakInputSec: b.streakInputSec };
+      }
+
+      // Returns true only when the data really reached localStorage.
+      // replace=true writes as-is (sample load); otherwise records added or deleted in other tabs are merged in.
+      function persist(replace) {
+        let nextRecords = records;
+        let nextBreaker = breaker;
+        if (!replace) {
+          const stored = readStorage();
+          if (!stored.unavailable && !stored.recovered) {
+            nextRecords = Core.mergeLoopRecords(syncedRecords, records, stored.records);
+            const storedBreaker = stored.breaker || Core.createBreakerState(breaker.thresholdMin);
+            const localChanged = JSON.stringify(breakerSnapshot(breaker)) !== JSON.stringify(breakerSnapshot(syncedBreaker));
+            if (!localChanged) nextBreaker = Object.assign({}, storedBreaker, { status: breaker.status === "running" ? "running" : storedBreaker.status });
+          }
         }
+        try {
+          window.localStorage.setItem(Core.LOOP_STORAGE_KEY, JSON.stringify({ version: 2, records: nextRecords, breaker: nextBreaker }));
+        } catch (_err) {
+          return false;
+        }
+        records = nextRecords;
+        if (nextBreaker !== breaker) breaker = Object.assign({}, nextBreaker, { status: breaker.status });
+        syncedRecords = clone(records);
+        syncedBreaker = clone(breaker);
+        return true;
       }
 
       function banner(el, type, message) {
@@ -3316,8 +3475,11 @@
         els.fMechanism.value = "";
         els.fCounter.value = "";
         els.fExercise.value = "";
-        persist();
-        banner(els.fAlert, "ok", "已记录 1 次有效学习闭环（" + res.record.date + "，输出占比 " + res.record.outputShare + "%）。");
+        if (persist()) {
+          banner(els.fAlert, "ok", "已记录 1 次有效学习闭环（" + res.record.date + "，输出占比 " + res.record.outputShare + "%）。");
+        } else {
+          banner(els.fAlert, "warn", "已记录，但" + LOOP_WRITE_FAILED);
+        }
         renderFeynmanCheck();
         renderRecords();
         renderWeek();
@@ -3329,7 +3491,7 @@
         const buttons = Array.from(els.recordList.querySelectorAll("[data-remove-loop]"));
         const idx = buttons.indexOf(btn);
         records = records.filter((r) => r.id !== btn.dataset.removeLoop);
-        persist();
+        if (!persist()) banner(els.fAlert, "warn", "已删除，但" + LOOP_WRITE_FAILED);
         renderRecords();
         renderWeek();
         const next = els.recordList.querySelectorAll("[data-remove-loop]");
@@ -3339,8 +3501,8 @@
 
       function loadSampleLoops() {
         records = Core.createSampleLoopRecords(Core.toLocalDateKey(new Date()));
-        persist();
-        banner(els.fAlert, "ok", "已载入 " + records.length + " 条通用示例闭环记录（近 7 天）。");
+        if (persist(true)) banner(els.fAlert, "ok", "已载入 " + records.length + " 条通用示例闭环记录（近 7 天）。");
+        else banner(els.fAlert, "warn", "已载入 " + records.length + " 条通用示例闭环记录（近 7 天），但" + LOOP_WRITE_FAILED);
         renderRecords();
         renderWeek();
       }
@@ -3352,7 +3514,11 @@
         stopLoop();
         records = [];
         breaker = Core.createBreakerState(15);
-        try { window.localStorage.removeItem(Core.LOOP_STORAGE_KEY); } catch (_err) {}
+        let cleared = true;
+        try { window.localStorage.removeItem(Core.LOOP_STORAGE_KEY); } catch (_err) { cleared = false; }
+        syncedRecords = [];
+        syncedBreaker = clone(breaker);
+        if (!cleared) banner(els.fAlert, "warn", "已清空当前页面，但" + LOOP_WRITE_FAILED);
         els.fMechanism.value = "";
         els.fCounter.value = "";
         els.fExercise.value = "";
@@ -3402,6 +3568,35 @@
       });
 
       els.btnCloseWeek.addEventListener("click", () => els.weekPreview.classList.remove("show"));
+
+      window.addEventListener("storage", (ev) => {
+        if (ev.storageArea && ev.storageArea !== window.localStorage) return;
+        if (ev.key !== null && ev.key !== Core.LOOP_STORAGE_KEY) return;
+        const stored = readStorage();
+        if (stored.unavailable || stored.recovered) return;
+        records = stored.records;
+        syncedRecords = clone(records);
+        // A breaker running in this tab keeps its own progress; otherwise follow the other tab.
+        if (breaker.status !== "running") {
+          const next = stored.breaker || Core.createBreakerState(15);
+          breaker = Object.assign({}, next, { status: breaker.status === "idle" && next.status === "idle" ? "idle" : next.status });
+        }
+        syncedBreaker = clone(stored.breaker || Core.createBreakerState(15));
+        renderRecords();
+        renderWeek();
+        renderBreaker();
+      });
+
+      // Keep the seconds counted by a running breaker if the page is reloaded or closed.
+      function flushRunningBreaker() {
+        if (breaker.status !== "running") return;
+        syncBreakerFromClock();
+        persist();
+      }
+      window.addEventListener("pagehide", flushRunningBreaker);
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") flushRunningBreaker();
+      });
 
       if (loaded.recovered) {
         banner(els.fAlert, "warn", "检测到本地闭环记录损坏，已安全重置为空记录。");
