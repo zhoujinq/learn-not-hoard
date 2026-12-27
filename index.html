@@ -2339,7 +2339,8 @@
           "# Learn, Not Hoard · 近 7 天输入 vs 输出周复盘",
           "",
           "- 统计区间：" + stats.startDate + " 至 " + stats.endDate,
-          "- 导出时间：" + (exportedAt ? String(exportedAt) : new Date().toISOString()),
+          // Same as the log export: show the export time in the viewer's local time, escaped inline.
+          "- 导出时间：" + escapeMdInline(formatLocalTimestamp(exportedAt ? String(exportedAt) : new Date().toISOString())),
           "- 7 天输入合计：" + stats.totalInput + " 分钟",
           "- 7 天输出合计：" + stats.totalOutput + " 分钟",
           "- 输入 / 输出 时间比：" + stats.ratioLabel,

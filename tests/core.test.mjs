@@ -861,3 +861,42 @@ test("round40: mergeLoopRecords keeps records added by another tab and honours d
   const many = Array.from({ length: Core.MAX_LOOP_RECORDS }, (_, i) => rec("s" + i));
   assert.equal(Core.mergeLoopRecords([], [rec("n")], many).length, Core.MAX_LOOP_RECORDS);
 });
+
+test("round44: weekly Markdown export time is shown in local time, like the log export", () => {
+  const prev = process.env.TZ;
+  const stampLine = (md) => md.split("\n").find((l) => l.startsWith("- 导出时间："));
+  try {
+    process.env.TZ = "Asia/Shanghai";
+    // Default stamp: generated at export time, must be local wall time without a trailing Z.
+    const before = Date.now();
+    const line = stampLine(Core.exportWeeklyMarkdown([], "2026-12-28"));
+    const after = Date.now();
+    assert.match(line, /^- 导出时间：\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+    const shown = new Date(line.slice("- 导出时间：".length).replace(" ", "T") + ":00").getTime();
+    assert.ok(shown >= before - 60000 && shown <= after + 60000, "default stamp should be the current local time, got " + line);
+
+    // Explicit UTC instants are converted to the viewer's local time.
+    assert.equal(stampLine(Core.exportWeeklyMarkdown([], "2026-12-28", "2026-12-27T16:30:00.000Z")), "- 导出时间：2026-12-28 00:30");
+    assert.equal(stampLine(Core.exportWeeklyMarkdown([], "2026-12-28", "2026-12-28T00:30:00+08:00")), "- 导出时间：2026-12-28 00:30");
+    // Zone-less values are already local wall time.
+    assert.equal(stampLine(Core.exportWeeklyMarkdown([], "2026-12-28", "2026-12-28T00:30:00")), "- 导出时间：2026-12-28 00:30");
+    // Non-timestamp labels are kept as written.
+    assert.equal(stampLine(Core.exportWeeklyMarkdown([], "2026-12-22", "x")), "- 导出时间：x");
+
+    process.env.TZ = "America/New_York";
+    assert.equal(stampLine(Core.exportWeeklyMarkdown([], "2026-12-28", "2026-12-28T03:15:00.000Z")), "- 导出时间：2026-12-27 22:15");
+  } finally {
+    if (prev === undefined) delete process.env.TZ;
+    else process.env.TZ = prev;
+  }
+});
+
+test("round44: weekly Markdown export time is escaped like other inline values", () => {
+  const md = Core.exportWeeklyMarkdown([], "2026-12-22", "<b>x</b> | `y`");
+  const line = md.split("\n").find((l) => l.startsWith("- 导出时间："));
+  assert.doesNotMatch(line, /<b>/);
+  assert.ok(line.includes("\\|"), "pipe should be escaped: " + line);
+  const multi = Core.exportWeeklyMarkdown([], "2026-12-22", "a\nb");
+  assert.equal(multi.split("\n").filter((l) => l.startsWith("- 导出时间：")).length, 1);
+  assert.ok(multi.split("\n").some((l) => l === "- 导出时间：a b"));
+});
