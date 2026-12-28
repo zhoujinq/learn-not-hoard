@@ -308,6 +308,171 @@ async function runViewport(browser, vp) {
     assert.equal(await page.locator("footer #pair-link-bottom a").nth(1).getAttribute("href"), "https://github.com/zhoujinq/learn-by-using-quests");
     assert.equal(await page.locator("footer #pair-link-bottom").isVisible(), true, vp.name + ": footer paired link visible");
 
+    // ---------- hardening regression ----------
+    await page.evaluate((good) => {
+      localStorage.setItem("learn_not_hoard_v1", JSON.stringify({
+        materials: [{ id: "dup", title: "资料甲" }, { id: "dup", title: "资料乙" }],
+        logs: [
+          { id: "L", output: "记录一", prepMinutes: 1, practiceMinutes: 2, createdAt: "2026-12-22T05:00:00Z" },
+          { id: "L", output: "记录二", prepMinutes: 1, practiceMinutes: 2, createdAt: "2026-12-22T06:00:00Z" },
+          { id: "bad", output: "布尔耗时", prepMinutes: true, practiceMinutes: 2 }
+        ]
+      }));
+      localStorage.setItem("learn_not_hoard_loops_v2", JSON.stringify({ records: [1, 2].map((i) => ({ ...good, id: "R", date: "2026-12-2" + i, inputMinutes: 1, outputMinutes: 5 })) }));
+    }, GOOD);
+    await page.reload({ waitUntil: "networkidle" });
+    assert.equal(await page.locator("#material-list li.material-item").count(), 2);
+    assert.equal(await page.locator("#log-list .log-item").count(), 2, "boolean minutes log must be dropped");
+    assert.equal(await page.locator(".feynman-record").count(), 2);
+    await page.locator("#material-list button[data-remove-mat]").first().click();
+    assert.equal(await page.locator("#material-list li.material-item").count(), 1, "duplicate material ids: removing one keeps the other");
+    assert.equal(await page.evaluate(() => document.activeElement.matches("#material-list button, #input-mat-title")), true, "focus stays in module B after removal");
+    await page.locator("#log-list button[data-remove-log]").first().click();
+    assert.equal(await page.locator("#log-list .log-item").count(), 1, "duplicate log ids: removing one keeps the other");
+    await page.locator(".feynman-record button[data-remove-loop]").first().click();
+    assert.equal(await page.locator(".feynman-record").count(), 1, "duplicate loop ids: removing one keeps the other");
+
+    // keyboard: checkbox toggle keeps focus; arrow keys move between mode tabs
+    await page.focus('input[data-qid="q3"]');
+    await page.keyboard.press("Space");
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute("data-qid")), "q3", "focus remains on toggled checkbox");
+    assert.equal(await page.isChecked('input[data-qid="q3"]'), true);
+    await page.focus("#mode-practice");
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await page.evaluate(() => document.activeElement.id), "mode-prep");
+    assert.equal(await txt("#timer-display"), "10:00");
+    await page.keyboard.press("ArrowLeft");
+    assert.equal(await page.evaluate(() => document.activeElement.id), "mode-practice");
+    await page.focus("#breaker-mode-input");
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await page.getAttribute("#breaker-panel", "data-mode"), "output");
+    assert.equal(await page.evaluate(() => document.activeElement.id), "breaker-mode-output");
+    await page.keyboard.press("ArrowLeft");
+    assert.equal(await page.getAttribute("#breaker-panel", "data-mode"), "input");
+
+    // Enter submits a material
+    await page.fill("#input-mat-title", "回车添加的资料");
+    await page.focus("#input-mat-title");
+    await page.keyboard.press("Enter");
+    assert.equal(await page.locator("#material-list li.material-item").count(), 2);
+
+    // reset clears leftover drafts
+    await page.fill("#input-log-output", "未保存的草稿");
+    await page.fill("#input-mat-title", "未添加的草稿");
+    await page.click("#btn-reset-all");
+    assert.equal(await page.inputValue("#input-log-output"), "");
+    assert.equal(await page.inputValue("#input-mat-title"), "");
+
+    // wall-clock timers: a throttled interval must not slow the countdown
+    await page.evaluate(() => {
+      const realNow = Date.now.bind(Date);
+      window.__offset = 0;
+      Date.now = () => realNow() + window.__offset;
+    });
+    await page.click("#btn-timer-start");
+    await page.click("#btn-breaker-start");
+    await page.evaluate(() => { window.__offset = 65000; });
+    await page.waitForTimeout(1300);
+    const shown = await txt("#timer-display");
+    assert.ok(["23:55", "23:54", "23:53"].includes(shown), "timer follows wall clock, got " + shown);
+    const breakerShown = await txt("#breaker-input-total");
+    assert.ok(["1:05", "1:06", "1:07"].includes(breakerShown), "breaker follows wall clock, got " + breakerShown);
+    await page.click("#btn-timer-pause");
+    await page.click("#btn-breaker-pause");
+    await page.click("#btn-reset-all");
+
+    // hostile markdown in stored material title renders as text only
+    await page.evaluate(() => {
+      localStorage.setItem("learn_not_hoard_v1", JSON.stringify({ materials: [{ id: "m", title: '<img src=x onerror="window.__xss3=1">', url: "javascript:alert(1)" }] }));
+    });
+    await page.reload({ waitUntil: "networkidle" });
+    assert.equal(await page.locator("#material-list img").count(), 0);
+    assert.equal(await page.locator("#material-list a").count(), 0);
+    assert.equal(await page.evaluate(() => window.__xss3), undefined);
+    await page.click("#btn-reset-all");
+
+    // ---------- round40: storage failures, multiple tabs, local-time display ----------
+    {
+      const ttxt = async (pg, sel) => ((await pg.textContent(sel)) || "").trim();
+      const fresh = async (ctx) => {
+        const pg = await ctx.newPage();
+        pg.on("pageerror", (err) => pageErrors.push(String(err)));
+        await pg.goto(baseUrl, { waitUntil: "networkidle" });
+        return pg;
+      };
+      const tz = await browser.newContext({ ...vp, viewport: vp.viewport, timezoneId: "Asia/Shanghai", acceptDownloads: true });
+
+      // Log timestamps are stored as UTC instants; 16:30Z is 00:30 the next day in UTC+8.
+      const tp = await fresh(tz);
+      await tp.evaluate(() => {
+        localStorage.clear();
+        localStorage.setItem("learn_not_hoard_v1", JSON.stringify({ logs: [{ id: "night", output: "凌晨产出", prepMinutes: 1, practiceMinutes: 2, createdAt: "2026-12-27T16:30:00.000Z" }] }));
+      });
+      await tp.reload({ waitUntil: "networkidle" });
+      assert.match(await ttxt(tp, "#log-list .log-head"), /^2026-12-28 00:30 /, "log time is shown in local time");
+      await tp.click("#btn-copy-md");
+      assert.match(await ttxt(tp, "#md-preview-code"), /\| 2026-12-28 00:30 \|/, "exported log time is local");
+
+      // Download filename uses the local date (00:30 on 12-28 local is still 12-27 in UTC).
+      await tp.clock.install({ time: new Date("2026-12-27T16:30:00.000Z") });
+      await tp.reload({ waitUntil: "networkidle" });
+      const [dl] = await Promise.all([tp.waitForEvent("download"), tp.click("#btn-download-md")]);
+      assert.equal(dl.suggestedFilename(), "learn-not-hoard-log-2026-12-28.md", "log download filename uses local date");
+      await tz.close();
+
+      // Writes that fail (quota / storage disabled) must not be reported as saved.
+      const fq = await browser.newContext({ ...vp, viewport: vp.viewport });
+      const qp = await fq.newPage();
+      qp.on("pageerror", (err) => pageErrors.push(String(err)));
+      await qp.addInitScript(() => {
+        Storage.prototype.setItem = function () { throw new DOMException("quota", "QuotaExceededError"); };
+      });
+      await qp.goto(baseUrl, { waitUntil: "networkidle" });
+      await qp.fill("#input-log-output", "配额满时的产出");
+      await qp.click("#btn-save-log");
+      const logAlert = qp.locator("#log-alert");
+      assert.match((await logAlert.textContent()).trim(), /写入失败/, "failed write is reported");
+      assert.match((await logAlert.textContent()).trim(), /写入失败/);
+      assert.match(await logAlert.getAttribute("class"), /warn|error/);
+      await qp.fill("#input-mat-title", "配额满时的资料");
+      await qp.click("#btn-add-material");
+      assert.match((await qp.textContent("#mat-alert")).trim(), /写入失败/);
+      await fq.close();
+
+      // Two open tabs: a save in one tab must not drop what the other tab saved.
+      const mt = await browser.newContext({ ...vp, viewport: vp.viewport });
+      const tabA = await fresh(mt);
+      await tabA.evaluate(() => localStorage.clear());
+      await tabA.reload({ waitUntil: "networkidle" });
+      const tabB = await fresh(mt);
+      await tabA.fill("#input-log-output", "标签A产出");
+      await tabA.click("#btn-save-log");
+      await tabB.fill("#input-log-output", "标签B产出");
+      await tabB.click("#btn-save-log");
+      const outputs = await tabA.evaluate(() => JSON.parse(localStorage.getItem("learn_not_hoard_v1")).logs.map((l) => l.output));
+      assert.deepEqual([...outputs].sort(), ["标签A产出", "标签B产出"], "second tab must not overwrite the first tab's log");
+      await tabA.waitForFunction(() => document.querySelectorAll("#log-list .log-item").length === 2, null, { timeout: 3000 }).catch(() => {});
+      assert.equal(await tabA.locator("#log-list .log-item").count(), 2, "first tab shows the other tab's log");
+
+      await tabB.fill("#input-mat-title", "标签B资料");
+      await tabB.click("#btn-add-material");
+      await tabA.fill("#input-mat-title", "标签A资料");
+      await tabA.click("#btn-add-material");
+      const titles = await tabA.evaluate(() => JSON.parse(localStorage.getItem("learn_not_hoard_v1")).materials.map((m) => m.title));
+      assert.deepEqual([...titles].sort(), ["标签A资料", "标签B资料"], "materials from both tabs survive");
+
+      // Deleting in one tab is not undone by a later save in the other tab.
+      await tabB.reload({ waitUntil: "networkidle" });
+      await tabA.reload({ waitUntil: "networkidle" });
+      await tabB.locator("#log-list .log-item", { hasText: "标签B产出" }).locator("button[data-remove-log]").click();
+      await tabA.fill("#input-goal", "标签A改目标");
+      await tabA.waitForTimeout(100);
+      const afterDelete = await tabA.evaluate(() => JSON.parse(localStorage.getItem("learn_not_hoard_v1")));
+      assert.deepEqual(afterDelete.logs.map((l) => l.output), ["标签A产出"], "deletion in the other tab stays deleted");
+      assert.equal(afterDelete.goal, "标签A改目标");
+      await mt.close();
+    }
+
     // ---------- layout: no horizontal overflow ----------
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(overflow <= 1, "horizontal overflow of " + overflow + "px on " + vp.name);
