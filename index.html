@@ -2402,6 +2402,70 @@
         }).reverse();
       }
 
+      // Detect stored content that normalization would discard. Harmless normalization
+      // (trimming whitespace, assigning missing ids) does not require a backup.
+      function storageNeedsBackup(key, rawText) {
+        if (rawText == null || rawText === "") return false;
+        if (isOversizedStorage(rawText)) return true;
+        let parsed;
+        try { parsed = JSON.parse(rawText); } catch (_err) { return true; }
+        const present = (v) => v !== undefined && v !== null;
+        const lostText = (v, max, trim) => {
+          if (!present(v)) return false;
+          if (typeof v !== "string") return true;
+          return (trim ? v.trim() : v).length > max;
+        };
+        const lostTime = (v) => present(v) && v !== "" && normalizeTimestamp(v) === "";
+        const lostUrl = (v) => {
+          if (!present(v) || v === "") return false;
+          if (typeof v !== "string") return true;
+          return !sanitizeUrl(v).ok;
+        };
+
+        if (key === STORAGE_KEY) {
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return true;
+          for (const field of ["checkedIds", "materials", "logs"]) {
+            if (present(parsed[field]) && !Array.isArray(parsed[field])) return true;
+          }
+          const n = normalizeState(parsed);
+          if ((parsed.materials || []).length !== n.materials.length) return true;
+          if ((parsed.logs || []).length !== n.logs.length) return true;
+          if ((parsed.checkedIds || []).some((id) => !VALID_Q_IDS.has(id))) return true;
+          if (lostText(parsed.goal, 140, false) || lostText(parsed.deliverable, 200, false) ||
+              lostText(parsed.firstStep, 160, false)) return true;
+          if ((parsed.materials || []).some((m) => m.title.trim().length > 120 || lostUrl(m.url))) return true;
+          return (parsed.logs || []).some((l) =>
+            lostText(l.output, 240, true) || lostText(l.blocker, 240, true) ||
+            lostText(l.goal, 140, true) || lostText(l.deliverable, 200, true) || lostTime(l.createdAt));
+        }
+
+        if (!parsed || typeof parsed !== "object") return true;
+        const list = Array.isArray(parsed) ? parsed : parsed.records;
+        if (!Array.isArray(parsed)) {
+          if (present(parsed.breaker) && (typeof parsed.breaker !== "object" || Array.isArray(parsed.breaker))) return true;
+          if (present(list) && !Array.isArray(list)) return true;
+        }
+        if (!Array.isArray(list)) return false;
+        const normalized = normalizeLoopRecords(list);
+        if (normalized.length !== list.length) return true;
+        return list.some((r) =>
+          lostText(r.topic, 140, false) ||
+          String(r.mechanism).trim().length > 600 ||
+          String(r.counterexample).trim().length > 600 ||
+          String(r.exercise).trim().length > 600 ||
+          lostTime(r.createdAt));
+      }
+
+      // Materials that a cross-tab merge cannot place in the three-item list.
+      function discardedMergedMaterials(base, local, stored, merged) {
+        const b = normalizeState(base);
+        const l = normalizeState(local);
+        const s = normalizeState(stored);
+        const titleKey = (m) => String(m.title).trim().toLowerCase();
+        return mergeStoredLists(b.materials, l.materials, s.materials, false).filter((m) =>
+          !merged.materials.some((kept) => titleKey(kept) === titleKey(m) && kept.url === m.url));
+      }
+
       root.LearnNotHoard = {
         MAX_MATERIALS,
         STORAGE_KEY,
@@ -2460,6 +2524,8 @@
         readStrictNumber,
         isOversizedStorage,
         formatLocalTimestamp,
+        storageNeedsBackup,
+        discardedMergedMaterials,
         mergeStoredStates,
         mergeLoopRecords,
         MAX_LOGS,
@@ -2470,10 +2536,219 @@
     })(typeof globalThis !== "undefined" ? globalThis : window);
   </script>
 
+  <script id="lnh-storage-recovery">
+    (function () {
+      "use strict";
+      const Core = window.LearnNotHoard;
+      const PREFIX = "learn_not_hoard_recovery_";
+      const sources = {
+        workbench: { key: Core.STORAGE_KEY, label: "工作台原始数据" },
+        loops: { key: Core.LOOP_STORAGE_KEY, label: "闭环记录原始数据" },
+        materials: { key: Core.STORAGE_KEY, label: "未合并的资料" }
+      };
+      const cache = new Map();
+      const failures = new Set();
+      let panel = null;
+      let previous = "";
+
+      function nameFor(key) {
+        return key === Core.STORAGE_KEY ? "workbench" : "loops";
+      }
+
+      function needsBackup(key, raw) {
+        if (raw == null || raw === "") return false;
+        const c = cache.get(key);
+        if (c && c.raw === raw) return c.result;
+        const result = Core.storageNeedsBackup(key, raw);
+        cache.set(key, { raw, result });
+        return result;
+      }
+
+      function keys(storage) {
+        const out = [];
+        for (let i = 0; i < storage.length; i += 1) {
+          const k = storage.key(i);
+          if (k && Object.keys(sources).some((name) => k.startsWith(PREFIX + name + "_"))) out.push(k);
+        }
+        return out.sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+      }
+
+      function saveBackup(name, raw) {
+        try {
+          const storage = window.localStorage;
+          const prefix = PREFIX + name + "_";
+          for (const k of keys(storage)) {
+            if (k.startsWith(prefix) && storage.getItem(k) === raw) {
+              failures.delete(name);
+              render();
+              return;
+            }
+          }
+          let i = 1;
+          while (storage.getItem(prefix + i) !== null) i += 1;
+          const k = prefix + i;
+          storage.setItem(k, raw);
+          if (storage.getItem(k) !== raw) throw new Error("backup verification failed");
+          failures.delete(name);
+          render();
+        } catch (err) {
+          failures.add(name);
+          render();
+          throw err;
+        }
+      }
+
+      // Read immediately before writing, including when another tab changed the data.
+      function prepareWrite(key) {
+        const raw = window.localStorage.getItem(key);
+        if (needsBackup(key, raw)) saveBackup(nameFor(key), raw);
+      }
+
+      function download(raw, name) {
+        const blob = new Blob([raw], { type: "text/plain;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "learn-not-hoard-recovery-" + name + ".txt";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+
+      function render() {
+        try {
+          const storage = window.localStorage;
+          const entries = [];
+          for (const k of keys(storage)) {
+            const raw = storage.getItem(k);
+            if (raw === null) continue;
+            const name = Object.keys(sources).find((n) => k.startsWith(PREFIX + n + "_"));
+            entries.push({ key: k, name, raw, backup: true });
+          }
+          for (const name of ["workbench", "loops"]) {
+            const raw = storage.getItem(sources[name].key);
+            if (needsBackup(sources[name].key, raw) &&
+                !entries.some((e) => e.name === name && e.raw === raw)) {
+              entries.push({ key: sources[name].key, name, raw, backup: false });
+            }
+          }
+          const signature = JSON.stringify([entries, Array.from(failures)]);
+          if (signature === previous) return;
+          previous = signature;
+          if (!panel) {
+            panel = document.createElement("section");
+            panel.id = "storage-recovery";
+            panel.className = "alert-banner warn";
+            panel.setAttribute("aria-label", "本地数据恢复");
+            panel.setAttribute("aria-live", "polite");
+            panel.style.overflowWrap = "anywhere";
+            const main = document.querySelector("main");
+            main.parentNode.insertBefore(panel, main);
+          }
+          panel.textContent = "";
+          panel.className = "alert-banner warn" + (entries.length ? " show" : "");
+          if (!entries.length) return;
+
+          const title = document.createElement("p");
+          title.style.margin = "0 0 6px";
+          title.textContent = "有本地数据无法完整载入或合并。请下载原始内容以便恢复。";
+          panel.appendChild(title);
+          const desc = document.createElement("p");
+          desc.style.margin = "0 0 8px";
+          desc.style.fontWeight = "400";
+          desc.textContent = "保存更改前会先备份这些数据；备份失败时不会覆盖原数据。「清空全部本地数据」也会删除这些备份，请先下载需要保留的内容。";
+          panel.appendChild(desc);
+          if (failures.size) {
+            const error = document.createElement("p");
+            error.setAttribute("role", "alert");
+            error.textContent = "备份失败（可能是浏览器空间不足或存储不可用）。原数据尚未覆盖，请下载原始内容。";
+            panel.appendChild(error);
+          }
+          entries.forEach((e, index) => {
+            const row = document.createElement("div");
+            row.className = "storage-recovery-item";
+            row.style.cssText = "display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;";
+            const label = document.createElement("span");
+            label.textContent = (index + 1) + ". " + sources[e.name].label + (e.backup ? "（已备份）" : "（当前存储）");
+            row.appendChild(label);
+            if (e.name === "materials") {
+              try {
+                const items = JSON.parse(e.raw).materials;
+                const names = document.createElement("span");
+                names.textContent = items.map((m) => m.title).join("、");
+                row.appendChild(names);
+              } catch (_err) { /* The raw backup is still downloadable. */ }
+            }
+            const dl = document.createElement("button");
+            dl.type = "button";
+            dl.className = "recovery-download";
+            dl.textContent = "下载";
+            dl.setAttribute("aria-label", "下载第 " + (index + 1) + " 份数据：" + sources[e.name].label);
+            dl.addEventListener("click", () => download(e.raw, e.name + "-" + (index + 1)));
+            row.appendChild(dl);
+            if (e.backup) {
+              const del = document.createElement("button");
+              del.type = "button";
+              del.className = "danger-ghost recovery-delete";
+              del.textContent = "删除备份";
+              del.setAttribute("aria-label", "删除第 " + (index + 1) + " 份备份");
+              del.addEventListener("click", () => {
+                try {
+                  // Another tab may have changed this slot since the panel was rendered.
+                  if (window.localStorage.getItem(e.key) === e.raw) window.localStorage.removeItem(e.key);
+                  render();
+                } catch (_err) {
+                  label.textContent += "（删除失败）";
+                }
+              });
+              row.appendChild(del);
+            }
+            panel.appendChild(row);
+          });
+        } catch (_err) {
+          // Storage may be disabled; the existing save warnings still apply.
+        }
+      }
+
+      function clearAfterReset(names) {
+        let ok = true;
+        try {
+          const storage = window.localStorage;
+          for (const k of keys(storage)) {
+            if (names.some((name) => k.startsWith(PREFIX + name + "_"))) {
+              try { storage.removeItem(k); } catch (_err) { ok = false; }
+            }
+          }
+        } catch (_err) { ok = false; }
+        names.forEach((name) => failures.delete(name));
+        render();
+        return ok;
+      }
+
+      window.LearnNotHoardRecovery = {
+        needsBackup,
+        saveBackup,
+        prepareWrite,
+        clearAfterReset,
+        render
+      };
+      window.addEventListener("storage", (ev) => {
+        try {
+          if (ev.storageArea && ev.storageArea !== window.localStorage) return;
+        } catch (_err) { return; }
+        if (ev.key === null || ev.key === Core.STORAGE_KEY || ev.key === Core.LOOP_STORAGE_KEY ||
+            (typeof ev.key === "string" && ev.key.startsWith(PREFIX))) render();
+      });
+      document.addEventListener("DOMContentLoaded", render);
+    })();
+  </script>
+
   <script id="lnh-app">
     (function () {
       "use strict";
       const Core = window.LearnNotHoard;
+      const Recovery = window.LearnNotHoardRecovery;
 
       const STORAGE_WRITE_FAILED = "本地存储写入失败（可能被浏览器禁用或空间已满）：本次更改只保留在当前页面，刷新或关闭后会丢失。";
 
@@ -2508,14 +2783,23 @@
 
       // Returns true only when the data really reached localStorage.
       // replace=true writes next as-is (sample load, reset); otherwise edits from other tabs are merged in.
-      function saveState(next, replace) {
+      let lastDiscardedMaterials = false;
+      function saveState(next, replace, clearing) {
         let toWrite = next;
+        let discarded = [];
+        lastDiscardedMaterials = false;
         if (!replace) {
           const stored = readStored();
-          if (stored.status === "ok") toWrite = Core.mergeStoredStates(syncedState, next, stored.state);
+          if (stored.status === "ok") {
+            toWrite = Core.mergeStoredStates(syncedState, next, stored.state);
+            discarded = Core.discardedMergedMaterials(syncedState, next, stored.state, toWrite);
+          }
         }
         try {
-          window.localStorage.setItem(Core.STORAGE_KEY, JSON.stringify(toWrite));
+          const serialized = JSON.stringify(toWrite);
+          if (!clearing) Recovery.prepareWrite(Core.STORAGE_KEY);
+          if (discarded.length) Recovery.saveBackup("materials", JSON.stringify({ materials: discarded }));
+          window.localStorage.setItem(Core.STORAGE_KEY, serialized);
         } catch (_err) {
           state = next;
           return false;
@@ -2523,6 +2807,10 @@
         state = toWrite;
         syncedState = cloneState(toWrite);
         storedStateCorrupt = false;
+        lastDiscardedMaterials = discarded.length > 0;
+        if (discarded.length) {
+          showBanner(els.matAlert, "warn", "部分资料因其他页面的修改或数量上限未能合并，已保存在页面顶部的恢复备份中，可下载查看。");
+        }
         return true;
       }
       let timer = Core.createTimerState("practice");
@@ -2821,7 +3109,9 @@
         state.materials = res.materials;
         els.inputMatTitle.value = "";
         els.inputMatUrl.value = "";
-        if (saveState(state)) hideBanner(els.matAlert);
+        if (saveState(state)) {
+          if (!lastDiscardedMaterials) hideBanner(els.matAlert);
+        }
         else showBanner(els.matAlert, "warn", "已添加，但" + STORAGE_WRITE_FAILED);
         renderBattlefield();
       });
@@ -2832,7 +3122,9 @@
         const buttons = Array.from(els.materialList.querySelectorAll("[data-remove-mat]"));
         const idx = buttons.indexOf(btn);
         state.materials = Core.removeMaterial(state.materials, btn.dataset.removeMat);
-        if (saveState(state)) hideBanner(els.matAlert);
+        if (saveState(state)) {
+          if (!lastDiscardedMaterials) hideBanner(els.matAlert);
+        }
         else showBanner(els.matAlert, "warn", "已移除，但" + STORAGE_WRITE_FAILED);
         renderBattlefield();
         const next = els.materialList.querySelectorAll("[data-remove-mat]");
@@ -3000,7 +3292,8 @@
         stopInterval();
         state = Core.createDefaultState();
         timer = Core.createTimerState("practice");
-        const saved = saveState(state, true);
+        let saved = saveState(state, true, true);
+        if (saved && !Recovery.clearAfterReset(["workbench", "materials"])) saved = false;
         if (saved) hideBanner(els.matAlert);
         else showBanner(els.matAlert, "warn", "已清空当前页面，但" + STORAGE_WRITE_FAILED);
         hideBanner(els.logAlert);
@@ -3045,7 +3338,7 @@
 
       renderAll();
       if (storedStateCorrupt) {
-        showBanner(els.logAlert, "warn", "检测到本地工作台数据损坏，已按空数据打开。");
+        showBanner(els.logAlert, "warn", "检测到本地工作台数据损坏，已按空数据打开。可在页面顶部下载原始数据。");
       }
     })();
   </script>
@@ -3156,7 +3449,9 @@
           }
         }
         try {
-          window.localStorage.setItem(Core.LOOP_STORAGE_KEY, JSON.stringify({ version: 2, records: nextRecords, breaker: nextBreaker }));
+          const serialized = JSON.stringify({ version: 2, records: nextRecords, breaker: nextBreaker });
+          window.LearnNotHoardRecovery.prepareWrite(Core.LOOP_STORAGE_KEY);
+          window.localStorage.setItem(Core.LOOP_STORAGE_KEY, serialized);
         } catch (_err) {
           return false;
         }
@@ -3517,6 +3812,7 @@
         breaker = Core.createBreakerState(15);
         let cleared = true;
         try { window.localStorage.removeItem(Core.LOOP_STORAGE_KEY); } catch (_err) { cleared = false; }
+        if (cleared && !window.LearnNotHoardRecovery.clearAfterReset(["loops"])) cleared = false;
         syncedRecords = [];
         syncedBreaker = clone(breaker);
         if (!cleared) banner(els.fAlert, "warn", "已清空当前页面，但" + LOOP_WRITE_FAILED);
@@ -3600,7 +3896,7 @@
       });
 
       if (loaded.recovered) {
-        banner(els.fAlert, "warn", "检测到本地闭环记录损坏，已安全重置为空记录。");
+        banner(els.fAlert, "warn", "检测到本地闭环记录损坏，已按空记录打开。可在页面顶部下载原始数据。");
       }
 
       renderV2();
