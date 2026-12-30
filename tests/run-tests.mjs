@@ -10,6 +10,11 @@ const files = fs.readdirSync(dir)
   .sort()
   .map((name) => path.join(dir, name));
 
-const result = spawnSync(process.execPath, ["--test", ...process.argv.slice(2), ...files], { stdio: "inherit" });
+const args = process.argv.slice(2);
+const strict = args.includes("--strict");
+const result = spawnSync(process.execPath, ["--test", ...args.filter((arg) => arg !== "--strict"), ...files], {
+  stdio: "inherit",
+  env: { ...process.env, ...(strict ? { LNH_STRICT_TESTS: "1" } : {}) }
+});
 if (result.error) throw result.error;
 process.exit(result.status ?? 1);

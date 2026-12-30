@@ -1797,7 +1797,7 @@
       }
 
       // Merge this tab's state with what another tab has written since this tab last read or wrote storage.
-      function mergeStoredStates(base, local, stored) {
+      function mergeStoredStates(base, local, stored, overflow) {
         const b = normalizeState(base);
         const l = normalizeState(local);
         const s = normalizeState(stored);
@@ -1810,7 +1810,11 @@
           titles.add(key);
           materials.push(m);
         }
-        const logs = mergeStoredLists(b.logs, l.logs, s.logs, true).slice(0, MAX_LOGS);
+        const allLogs = mergeStoredLists(b.logs, l.logs, s.logs, true);
+        const logs = allLogs.slice(0, MAX_LOGS);
+        if (Array.isArray(overflow)) {
+          for (let i = MAX_LOGS; i < allLogs.length; i += 1) overflow.push(allLogs[i]);
+        }
         return {
           checkedIds: pick("checkedIds"),
           goal: pick("goal"),
@@ -1821,8 +1825,23 @@
         };
       }
 
-      function mergeLoopRecords(base, local, stored) {
-        return mergeStoredLists(base, local, stored, true).slice(0, MAX_LOOP_RECORDS);
+      function mergeLoopRecords(base, local, stored, overflow) {
+        const all = mergeStoredLists(base, local, stored, true);
+        if (Array.isArray(overflow)) {
+          for (let i = MAX_LOOP_RECORDS; i < all.length; i += 1) overflow.push(all[i]);
+        }
+        return all.slice(0, MAX_LOOP_RECORDS);
+      }
+
+      function collectOverflow(pending, merged, kept) {
+        if (!pending.length && !merged.length) return [];
+        const seen = new Set((kept || []).map((item) => JSON.stringify(item)));
+        return pending.concat(merged).filter((item) => {
+          const value = JSON.stringify(item);
+          if (seen.has(value)) return false;
+          seen.add(value);
+          return true;
+        });
       }
 
       // ===================== v0.2.0 pure logic =====================
@@ -2528,6 +2547,7 @@
         discardedMergedMaterials,
         mergeStoredStates,
         mergeLoopRecords,
+        collectOverflow,
         MAX_LOGS,
         MAX_LOOP_RECORDS,
         MAX_STORAGE_CHARS,
@@ -2544,7 +2564,9 @@
       const sources = {
         workbench: { key: Core.STORAGE_KEY, label: "工作台原始数据" },
         loops: { key: Core.LOOP_STORAGE_KEY, label: "闭环记录原始数据" },
-        materials: { key: Core.STORAGE_KEY, label: "未合并的资料" }
+        materials: { key: Core.STORAGE_KEY, label: "未合并的资料" },
+        "archive-logs": { key: Core.STORAGE_KEY, label: "超出上限的学习日志" },
+        "archive-loops": { key: Core.LOOP_STORAGE_KEY, label: "超出上限的闭环记录" }
       };
       const cache = new Map();
       const failures = new Set();
@@ -2616,13 +2638,123 @@
         }
       }
 
+      const object = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+      const isArchive = (name) => name === "archive-logs" || name === "archive-loops";
+
+      // Collect repeated overflow in existing backups so daily additions do not quickly fill ten slots.
+      function saveOverflow(name, incoming) {
+        if (!incoming.length) return;
+        try {
+          const storage = window.localStorage;
+          const logs = name === "archive-logs";
+          const field = logs ? "logs" : "records";
+          const capacity = logs ? Core.MAX_LOGS : Core.MAX_LOOP_RECORDS;
+          const prefix = PREFIX + name + "_";
+          const existingKeys = categoryKeys(storage, name);
+          const buckets = [];
+          const seen = new Set();
+          for (const k of existingKeys) {
+            const raw = storage.getItem(k);
+            if (!raw || Core.isOversizedStorage(raw)) continue;
+            let parsed;
+            try { parsed = JSON.parse(raw); } catch (_err) { continue; }
+            if (!object(parsed) || !Array.isArray(parsed[field])) continue;
+            const allowed = logs ? ["logs"] : ["version", "records"];
+            if (Object.keys(parsed).some((key) => !allowed.includes(key))) continue;
+            const list = parsed[field];
+            const normalized = logs ? Core.normalizeState({ logs: list }).logs : Core.normalizeLoopRecords(list);
+            if (normalized.length !== list.length) continue;
+            list.forEach((item) => seen.add(JSON.stringify(item)));
+            normalized.forEach((item) => seen.add(JSON.stringify(item)));
+            buckets.push({ key: k, list: list.slice(), added: [] });
+          }
+
+          const remaining = [];
+          for (const item of incoming) {
+            const value = JSON.stringify(item);
+            if (!seen.has(value)) {
+              seen.add(value);
+              remaining.push(item);
+            }
+          }
+          let offset = 0;
+          for (const bucket of buckets) {
+            if (offset >= remaining.length) break;
+            const room = Math.max(0, capacity - bucket.list.length);
+            bucket.added = remaining.slice(offset, offset + room);
+            offset += bucket.added.length;
+          }
+          let count = existingKeys.length;
+          const used = new Set(existingKeys);
+          while (offset < remaining.length) {
+            if (count >= MAX_BACKUPS) {
+              const err = new Error("backup limit reached");
+              err.code = "BACKUP_LIMIT";
+              throw err;
+            }
+            let i = 1;
+            while (used.has(prefix + i)) i += 1;
+            const k = prefix + i;
+            used.add(k);
+            const added = remaining.slice(offset, offset + capacity);
+            offset += added.length;
+            buckets.push({ key: k, list: [], added });
+            count += 1;
+          }
+          const writes = buckets.filter((b) => b.added.length).map((b) => {
+            const list = b.added.concat(b.list);
+            const raw = JSON.stringify(logs ? { logs: list } : { version: 2, records: list });
+            if (Core.isOversizedStorage(raw)) throw new Error("backup too large");
+            return { key: b.key, raw };
+          });
+          for (const w of writes) {
+            storage.setItem(w.key, w.raw);
+            if (storage.getItem(w.key) !== w.raw) throw new Error("backup verification failed");
+          }
+          failures.delete(name);
+          limited.delete(name);
+        } catch (err) {
+          failures.add(name);
+          if (err && err.code === "BACKUP_LIMIT") limited.add(name);
+          else limited.delete(name);
+          render();
+          throw err;
+        }
+      }
+
+      function overflowMessage(name, count) {
+        const logs = name === "archive-logs";
+        return (logs ? "学习日志" : "闭环记录") + "超出 " +
+          (logs ? Core.MAX_LOGS : Core.MAX_LOOP_RECORDS) + " 条上限，移出的 " + count +
+          " 条已存入页面顶部的恢复备份，可恢复或下载。";
+      }
+
+      function announceOverflow(name, count) {
+        if (!count) return "";
+        const message = overflowMessage(name, count);
+        notify(message);
+        return message;
+      }
+
+      function saveFailure(name, fallback, hasOverflow) {
+        if (!hasOverflow) return fallback;
+        if (limited.has(name)) {
+          return "本次更改未保存（本地存储写入失败）：" + sources[name].label + "的备份已达 " + MAX_BACKUPS +
+            " 份上限。原存储数据未覆盖，请在页面顶部下载并删除不需要的此类备份后重试。";
+        }
+        if (failures.has(name)) {
+          return "本次更改未保存（本地存储写入失败）：无法备份" + sources[name].label +
+            "（可能是浏览器空间不足或存储不可用）。未覆盖原存储数据，请释放空间后重试。";
+        }
+        return fallback;
+      }
+
       // Read immediately before writing, including when another tab changed the data.
       function prepareWrite(key) {
         const raw = window.localStorage.getItem(key);
         if (needsBackup(key, raw)) saveBackup(nameFor(key), raw);
       }
 
-      const object = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
       const meaningfulText = (v) => typeof v === "string" && v.trim() !== "";
 
       function meaningfulWorkbench(data) {
@@ -2631,6 +2763,15 @@
       }
 
       function parseRecoverable(name, raw) {
+        if (isArchive(name)) {
+          const result = parseRecoverable(name === "archive-logs" ? "workbench" : "loops", raw);
+          if (!result) return null;
+          return {
+            data: result.data,
+            summary: name === "archive-logs" ? "学习日志 " + result.data.logs.length + " 条" :
+              "闭环记录 " + result.data.records.length + " 条"
+          };
+        }
         if (raw == null || raw === "" || Core.isOversizedStorage(raw)) return null;
         let parsed;
         try { parsed = JSON.parse(raw); } catch (_err) { return null; }
@@ -2719,7 +2860,7 @@
         try {
           const storage = window.localStorage;
           const key = sources[e.name].key;
-          const kind = e.name === "loops" ? "loops" : "workbench";
+          const kind = e.name === "loops" || e.name === "archive-loops" ? "loops" : "workbench";
           const adapter = adapters[kind];
           if (storage.getItem(e.key) !== e.raw) {
             notify("这份数据已被其他页面修改或删除，请重新选择要恢复的数据。");
@@ -2757,6 +2898,45 @@
             success = "已加回 " + plan.added.length + " 份资料。" +
               (plan.skipped.length ? "未加回：" + plan.skipped.join("；") + "。" : "") +
               "原备份仍保留。";
+          } else if (isArchive(e.name)) {
+            const logs = e.name === "archive-logs";
+            let base;
+            if (logs) {
+              base = Core.createDefaultState();
+              if (current && !Core.isOversizedStorage(current)) {
+                try {
+                  const parsed = JSON.parse(current);
+                  if (object(parsed)) base = Core.normalizeState(parsed);
+                } catch (_err) { /* The original current data is backed up below. */ }
+              }
+            } else {
+              const parsed = Core.parseLoopStorage(current);
+              base = { version: 2, records: parsed.records, breaker: parsed.breaker || Core.createBreakerState(15) };
+            }
+            const field = logs ? "logs" : "records";
+            const max = logs ? Core.MAX_LOGS : Core.MAX_LOOP_RECORDS;
+            const label = logs ? "学习日志" : "闭环记录";
+            const list = base[field];
+            const existing = new Set(list.map((item) => JSON.stringify(item)));
+            const missing = recovered.data[field].filter((item) => !existing.has(JSON.stringify(item)));
+            if (!missing.length) {
+              notify("备份中的" + label + "都已在当前列表中，无需更改。");
+              return;
+            }
+            const room = Math.max(0, max - list.length);
+            if (!room) {
+              notify("当前" + label + "已达 " + max + " 条上限，无法加回。请先删除不需要的当前记录后重试，或下载备份。备份仍保留。");
+              return;
+            }
+            const added = missing.slice(0, room);
+            const combined = list.concat(added);
+            next = Object.assign({}, base);
+            next[field] = logs ? Core.normalizeState({ logs: combined }).logs : Core.normalizeLoopRecords(combined);
+            const left = missing.length - added.length;
+            message = "将加回 " + added.length + " 条" + label + "，当前数据会保留。" +
+              (left ? "\n其余 " + left + " 条因数量上限继续留在备份中。" : "");
+            success = "已加回 " + added.length + " 条" + label + "。" +
+              (left ? "其余 " + left + " 条继续留在备份中。" : "") + "原备份仍保留。";
           } else {
             next = recovered.data;
             if (e.name === "loops" && !next.breaker) {
@@ -2785,7 +2965,9 @@
             }
           }
 
-          if (unsaved) message += "\n当前页面尚未保存的更改也会先另存为备份。";
+          const pending = adapter.pendingOverflow ? adapter.pendingOverflow() : [];
+          const archiveName = kind === "loops" ? "archive-loops" : "archive-logs";
+          if (unsaved || pending.length) message += "\n当前页面尚未保存的更改也会先另存为备份。";
           if (!window.confirm(message)) {
             notify("已取消恢复，当前数据未改动。");
             return;
@@ -2799,10 +2981,14 @@
           const serialized = JSON.stringify(next);
           if (Core.isOversizedStorage(serialized)) throw new Error("restored data too large");
 
-          if (e.name !== "materials" || Core.storageNeedsBackup(key, current)) {
+          if ((e.name !== "materials" && !isArchive(e.name)) || Core.storageNeedsBackup(key, current)) {
             if (!isCleanEmpty(kind, current)) saveBackup(kind, current);
           }
           if (unsaved && unsaved !== current && !isCleanEmpty(kind, unsaved)) saveBackup(kind, unsaved);
+          if (pending.length) {
+            saveOverflow(archiveName, pending);
+            if (e.name === archiveName) e = Object.assign({}, e, { raw: storage.getItem(e.key) });
+          }
 
           if (!unchanged()) {
             notify("数据在恢复前发生了变化，本次未恢复。请重新操作。");
@@ -2864,8 +3050,10 @@
             main.parentNode.insertBefore(panel, main);
           }
           panel.textContent = "";
-          panel.className = "alert-banner warn" + (entries.length ? " show" : "");
-          if (!entries.length) return;
+          const archiveFailure = Array.from(failures).some(isArchive);
+          const visible = entries.length > 0 || archiveFailure;
+          panel.className = "alert-banner warn" + (visible ? " show" : "");
+          if (!visible) return;
 
           const title = document.createElement("p");
           title.style.margin = "0 0 6px";
@@ -2915,7 +3103,7 @@
               const restoreButton = document.createElement("button");
               restoreButton.type = "button";
               restoreButton.className = "recovery-restore";
-              restoreButton.textContent = e.name === "materials" ? "加回资料" : "恢复";
+              restoreButton.textContent = e.name === "materials" ? "加回资料" : isArchive(e.name) ? "加回记录" : "恢复";
               restoreButton.setAttribute("aria-label", "恢复第 " + (index + 1) + " 份数据：" + sources[e.name].label);
               restoreButton.addEventListener("click", () => restore(e));
               row.appendChild(restoreButton);
@@ -2979,6 +3167,9 @@
         register(kind, adapter) { adapters[kind] = adapter; },
         needsBackup,
         saveBackup,
+        saveOverflow,
+        announceOverflow,
+        saveFailure,
         prepareWrite,
         clearAfterReset,
         render
@@ -3034,14 +3225,21 @@
       // Returns true only when the data really reached localStorage.
       // replace=true writes next as-is (sample load, reset); otherwise edits from other tabs are merged in.
       let lastDiscardedMaterials = false;
+      let pendingLogs = [];
+      let logSaveFailure = STORAGE_WRITE_FAILED;
+      let lastLogOverflow = "";
       function saveState(next, replace, clearing) {
         let toWrite = next;
         let discarded = [];
+        const mergedOverflow = [];
+        let overflow = [];
         lastDiscardedMaterials = false;
+        logSaveFailure = STORAGE_WRITE_FAILED;
+        lastLogOverflow = "";
         if (!replace) {
           const stored = readStored();
           if (stored.status === "ok") {
-            toWrite = Core.mergeStoredStates(syncedState, next, stored.state);
+            toWrite = Core.mergeStoredStates(syncedState, next, stored.state, mergedOverflow);
             discarded = Core.discardedMergedMaterials(syncedState, next, stored.state, toWrite);
           }
         }
@@ -3049,12 +3247,19 @@
           const serialized = JSON.stringify(toWrite);
           if (!clearing) Recovery.prepareWrite(Core.STORAGE_KEY);
           if (discarded.length) Recovery.saveBackup("materials", JSON.stringify({ materials: discarded }));
+          if (!clearing) {
+            overflow = Core.collectOverflow(pendingLogs, mergedOverflow, toWrite.logs);
+            Recovery.saveOverflow("archive-logs", overflow);
+          }
           window.localStorage.setItem(Core.STORAGE_KEY, serialized);
         } catch (_err) {
           state = next;
+          logSaveFailure = Recovery.saveFailure("archive-logs", STORAGE_WRITE_FAILED, overflow.length > 0);
           return false;
         }
+        pendingLogs = [];
         state = toWrite;
+        lastLogOverflow = Recovery.announceOverflow("archive-logs", overflow.length);
         syncedState = cloneState(toWrite);
         storedStateCorrupt = false;
         lastDiscardedMaterials = discarded.length > 0;
@@ -3445,13 +3650,14 @@
           showBanner(els.logAlert, "error", res.error);
           return;
         }
+        pendingLogs = state.logs.slice(Core.MAX_LOGS - 1).concat(pendingLogs);
         state.logs = res.logs;
         els.inputLogOutput.value = "";
         els.inputLogBlocker.value = "";
         if (saveState(state)) {
-          showBanner(els.logAlert, "ok", "已记账！本次真实学习占比 " + res.item.ratio + "%。");
+          showBanner(els.logAlert, "ok", "已记账！本次真实学习占比 " + res.item.ratio + "%。" + lastLogOverflow);
         } else {
-          showBanner(els.logAlert, "warn", "已记账，但" + STORAGE_WRITE_FAILED);
+          showBanner(els.logAlert, "warn", "已记账，但" + logSaveFailure);
         }
         renderLogs();
       });
@@ -3543,7 +3749,7 @@
         state = Core.createDefaultState();
         timer = Core.createTimerState("practice");
         let saved = saveState(state, true, true);
-        if (saved && !Recovery.clearAfterReset(["workbench", "materials"])) saved = false;
+        if (saved && !Recovery.clearAfterReset(["workbench", "materials", "archive-logs"])) saved = false;
         if (saved) hideBanner(els.matAlert);
         else showBanner(els.matAlert, "warn", "已清空当前页面，但" + STORAGE_WRITE_FAILED);
         hideBanner(els.logAlert);
@@ -3587,11 +3793,13 @@
       });
 
       Recovery.register("workbench", {
+        pendingOverflow() { return pendingLogs.slice(); },
         unsaved() {
           const local = JSON.stringify(Core.normalizeState(state));
           return local === JSON.stringify(Core.normalizeState(syncedState)) ? null : local;
         },
         apply(data) {
+          pendingLogs = [];
           state = Core.normalizeState(data);
           syncedState = cloneState(state);
           storedStateCorrupt = false;
@@ -3700,13 +3908,20 @@
 
       // Returns true only when the data really reached localStorage.
       // replace=true writes as-is (sample load); otherwise records added or deleted in other tabs are merged in.
+      let pendingLoops = [];
+      let loopSaveFailure = LOOP_WRITE_FAILED;
+      let lastLoopOverflow = "";
       function persist(replace) {
         let nextRecords = records;
         let nextBreaker = breaker;
+        const mergedOverflow = [];
+        let overflow = [];
+        loopSaveFailure = LOOP_WRITE_FAILED;
+        lastLoopOverflow = "";
         if (!replace) {
           const stored = readStorage();
           if (!stored.unavailable && !stored.recovered) {
-            nextRecords = Core.mergeLoopRecords(syncedRecords, records, stored.records);
+            nextRecords = Core.mergeLoopRecords(syncedRecords, records, stored.records, mergedOverflow);
             const storedBreaker = stored.breaker || Core.createBreakerState(breaker.thresholdMin);
             const localChanged = JSON.stringify(breakerSnapshot(breaker)) !== JSON.stringify(breakerSnapshot(syncedBreaker));
             if (!localChanged) nextBreaker = Object.assign({}, storedBreaker, { status: breaker.status === "running" ? "running" : storedBreaker.status });
@@ -3715,10 +3930,15 @@
         try {
           const serialized = JSON.stringify({ version: 2, records: nextRecords, breaker: nextBreaker });
           window.LearnNotHoardRecovery.prepareWrite(Core.LOOP_STORAGE_KEY);
+          overflow = Core.collectOverflow(pendingLoops, mergedOverflow, nextRecords);
+          window.LearnNotHoardRecovery.saveOverflow("archive-loops", overflow);
           window.localStorage.setItem(Core.LOOP_STORAGE_KEY, serialized);
         } catch (_err) {
+          loopSaveFailure = window.LearnNotHoardRecovery.saveFailure("archive-loops", LOOP_WRITE_FAILED, overflow.length > 0);
           return false;
         }
+        pendingLoops = [];
+        lastLoopOverflow = window.LearnNotHoardRecovery.announceOverflow("archive-loops", overflow.length);
         records = nextRecords;
         if (nextBreaker !== breaker) breaker = Object.assign({}, nextBreaker, { status: breaker.status });
         syncedRecords = clone(records);
@@ -4031,14 +4251,15 @@
           renderFeynmanCheck();
           return;
         }
+        pendingLoops = records.slice(Core.MAX_LOOP_RECORDS - 1).concat(pendingLoops);
         records = res.records;
         els.fMechanism.value = "";
         els.fCounter.value = "";
         els.fExercise.value = "";
         if (persist()) {
-          banner(els.fAlert, "ok", "已记录 1 次有效学习闭环（" + res.record.date + "，输出占比 " + res.record.outputShare + "%）。");
+          banner(els.fAlert, "ok", "已记录 1 次有效学习闭环（" + res.record.date + "，输出占比 " + res.record.outputShare + "%）。" + lastLoopOverflow);
         } else {
-          banner(els.fAlert, "warn", "已记录，但" + LOOP_WRITE_FAILED);
+          banner(els.fAlert, "warn", "已记录，但" + loopSaveFailure);
         }
         renderFeynmanCheck();
         renderRecords();
@@ -4076,7 +4297,8 @@
         breaker = Core.createBreakerState(15);
         let cleared = true;
         try { window.localStorage.removeItem(Core.LOOP_STORAGE_KEY); } catch (_err) { cleared = false; }
-        if (cleared && !window.LearnNotHoardRecovery.clearAfterReset(["loops"])) cleared = false;
+        if (cleared) pendingLoops = [];
+        if (cleared && !window.LearnNotHoardRecovery.clearAfterReset(["loops", "archive-loops"])) cleared = false;
         syncedRecords = [];
         syncedBreaker = clone(breaker);
         if (!cleared) banner(els.fAlert, "warn", "已清空当前页面，但" + LOOP_WRITE_FAILED);
@@ -4165,6 +4387,7 @@
 
       window.LearnNotHoardRecovery.register("loops", {
         prepare() { syncBreakerFromClock(); },
+        pendingOverflow() { return pendingLoops.slice(); },
         unsaved() {
           const sameRecords = JSON.stringify(records) === JSON.stringify(syncedRecords);
           const sameBreaker = JSON.stringify(breakerSnapshot(breaker)) === JSON.stringify(breakerSnapshot(syncedBreaker));
@@ -4172,6 +4395,7 @@
             JSON.stringify({ version: 2, records, breaker: breakerSnapshot(breaker) });
         },
         apply(data) {
+          pendingLoops = [];
           stopLoop();
           records = Core.normalizeLoopRecords(data.records);
           breaker = data.breaker ? Core.normalizeBreakerState(data.breaker) : Core.createBreakerState(15);

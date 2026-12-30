@@ -1,4 +1,4 @@
-import test, { before, after } from "node:test";
+import nodeTest, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
@@ -8,7 +8,29 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const localPlaywright = "/usr/local/lib/pnpm/5/.pnpm/playwright-core@1.59.1/node_modules/playwright-core/index.js";
-const { chromium } = require(fs.existsSync(localPlaywright) ? localPlaywright : "playwright-core");
+let chromium;
+let skipReason = "";
+try {
+  ({ chromium } = require(fs.existsSync(localPlaywright) ? localPlaywright : "playwright-core"));
+} catch (err) {
+  if (err.code === "MODULE_NOT_FOUND" && /Cannot find module 'playwright-core'/.test(err.message)) {
+    skipReason = "缺少 playwright-core";
+  } else {
+    throw err;
+  }
+}
+if (chromium) {
+  const executable = fs.existsSync("/usr/bin/google-chrome") ? "/usr/bin/google-chrome" : chromium.executablePath();
+  if (!fs.existsSync(executable)) skipReason = "未找到 Chrome/Chromium 浏览器";
+}
+if (skipReason) {
+  if (process.env.LNH_STRICT_TESTS === "1") {
+    throw new Error(skipReason + "：严格测试模式要求运行全部浏览器测试。");
+  }
+  skipReason += "，跳过浏览器存储恢复测试；安装依赖后可运行 npm run test:all 执行全部测试";
+  console.error(skipReason);
+}
+const test = (name, fn) => nodeTest(name, skipReason ? { skip: skipReason } : {}, fn);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const MAIN = "learn_not_hoard_v1";
@@ -16,6 +38,7 @@ const LOOPS = "learn_not_hoard_loops_v2";
 
 let server, browser, base;
 before(async () => {
+  if (skipReason) return;
   server = http.createServer((_req, res) => {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     res.end(html);
@@ -598,7 +621,7 @@ test("restoration stops when the current data cannot be backed up because of the
   assert.match(await page.textContent(".recovery-status"), /已达 10 份上限/);
 });
 
-test("default and unified test commands discover all test files", () => {
+nodeTest("default and unified test commands discover all test files", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
   assert.equal(pkg.scripts.test, "node tests/run-tests.mjs");
   const runner = fs.readFileSync(path.join(root, "tests", "run-tests.mjs"), "utf8");
@@ -607,3 +630,207 @@ test("default and unified test commands discover all test files", () => {
   assert.match(pkg.scripts["test:all"], /npm test/);
   assert.match(pkg.scripts["test:all"], /test:e2e/);
 });
+
+
+const overflowCases = [
+  { name: "学习日志", key: MAIN, field: "logs", max: 500, archive: "archive-logs", alert: "#log-alert" },
+  { name: "闭环记录", key: LOOPS, field: "records", max: 1000, archive: "archive-loops", alert: "#feynman-alert" }
+];
+
+function overflowData(c, count = c.max, prefix = "old") {
+  return Array.from({ length: count }, (_, i) => c.field === "logs"
+    ? { id: prefix + "-" + i, createdAt: "2026-12-21T00:00:00.000Z", prepMinutes: 1, practiceMinutes: 2,
+        output: "学习产出 " + prefix + " " + i, blocker: i === c.max - 1 ? "保留完整的阻碍说明" : "", goal: "目标", deliverable: "交付物" }
+    : { ...loop, id: prefix + "-" + i, createdAt: "2026-12-21T00:00:00.000Z", topic: "主题 " + prefix + " " + i });
+}
+function overflowStore(c, list) {
+  return JSON.stringify(c.field === "logs" ? { goal: "保留当前目标", logs: list } : { version: 2, records: list, breaker: null });
+}
+async function addOverflowRecord(page, c) {
+  if (c.field === "logs") return saveLog(page);
+  await page.fill("#feynman-date", "2026-12-21");
+  await page.fill("#feynman-input-min", "5");
+  await page.fill("#feynman-output-min", "10");
+  await page.fill("#feynman-mechanism", loop.mechanism);
+  await page.fill("#feynman-counterexample", loop.counterexample);
+  await page.fill("#feynman-exercise", loop.exercise);
+  await page.click("#btn-save-feynman");
+}
+async function archivedRecords(page, c) {
+  const out = [];
+  for (const b of await backups(page)) {
+    try {
+      const data = JSON.parse(b.value);
+      if (Array.isArray(data[c.field])) out.push(...data[c.field]);
+    } catch (_) { /* Ignore unrelated damaged backups. */ }
+  }
+  return out;
+}
+async function retryOverflow(page, c) {
+  if (c.field === "logs") await page.fill("#input-goal", "重试保存");
+  else await page.click("#btn-breaker-step1");
+}
+async function normalizedOverflow(page, c, list) {
+  return page.evaluate(([field, items]) => field === "logs"
+    ? window.LearnNotHoard.normalizeState({ logs: items }).logs
+    : window.LearnNotHoard.normalizeLoopRecords(items), [c.field, list]);
+}
+
+for (const c of overflowCases) {
+  test(c.name + " insertion at capacity preserves complete older records and aggregates repeated overflow", async (t) => {
+    const initial = overflowData(c);
+    const { page } = await fixture(t, { [c.key]: overflowStore(c, initial) });
+    const normalized = await normalizedOverflow(page, c, initial.slice(-3));
+    for (let i = 0; i < 3; i += 1) await addOverflowRecord(page, c);
+    const current = JSON.parse(await get(page, c.key))[c.field];
+    assert.equal(current.length, c.max);
+    assert.deepEqual(await archivedRecords(page, c), normalized);
+    assert.equal((await backups(page)).length, 1);
+    assert.match(await page.textContent(c.alert), new RegExp("超出 " + c.max + " 条上限.*恢复备份"));
+    assert.match(await page.textContent("#storage-recovery"), /已存入页面顶部的恢复备份/);
+    const saved = (await backups(page))[0].value;
+    await page.reload();
+    assert.equal(await downloaded(page), saved);
+
+    const row = rowFor(page, "超出上限的" + c.name);
+    await restoreRow(page, "超出上限的" + c.name);
+    assert.match(await page.textContent(".recovery-status"), /无法加回/);
+    assert.equal(JSON.parse(await get(page, c.key))[c.field].length, c.max);
+
+    const remove = c.field === "logs" ? "[data-remove-log]" : "[data-remove-loop]";
+    await page.locator(remove).first().click();
+    await restoreRow(page, "超出上限的" + c.name);
+    const restored = JSON.parse(await get(page, c.key));
+    assert.equal(restored[c.field].length, c.max);
+    assert.deepEqual(restored[c.field].at(-1), JSON.parse(saved)[c.field][0]);
+    if (c.field === "logs") assert.equal(restored.goal, "保留当前目标");
+    assert.equal(await row.count(), 1);
+    assert.equal((await backups(page))[0].value, saved);
+    await page.click("#btn-reset-all");
+    assert.deepEqual(await backups(page), []);
+  });
+
+  test(c.name + " cross-tab merge preserves every record removed by the capacity limit", async (t) => {
+    const initial = overflowData(c, c.max);
+    const { page, open } = await fixture(t, { [c.key]: overflowStore(c, overflowData(c, c.max - 1, "base")) });
+    await set(page, c.key, overflowStore(c, initial));
+    await page.reload();
+
+    // Leave an unsaved local addition below capacity, then simulate another tab filling storage.
+    const base = overflowData(c, c.max - 1, "base");
+    await set(page, c.key, overflowStore(c, base));
+    const other = await open();
+    await other.addInitScript(() => {
+      window.addEventListener("storage", (ev) => ev.stopImmediatePropagation(), true);
+    });
+    await other.reload();
+    await failWrites(other, c.key);
+    await addOverflowRecord(other, c);
+    await other.evaluate(() => window.restoreSet());
+
+    const concurrent = overflowData(c, 1, "concurrent")[0];
+    const stored = overflowStore(c, [concurrent, ...base]);
+    await set(page, c.key, stored);
+    await failWrites(other, "learn_not_hoard_recovery_*");
+    await retryOverflow(other, c);
+    assert.equal(await get(other, c.key), stored);
+    assert.deepEqual(await backups(other), []);
+
+    await other.evaluate(() => window.restoreSet());
+    await retryOverflow(other, c);
+    const current = JSON.parse(await get(other, c.key))[c.field];
+    assert.equal(current.length, c.max);
+    assert.deepEqual(await archivedRecords(other, c), await normalizedOverflow(other, c, base.slice(-1)));
+    assert.ok(current.some((r) => r.id === concurrent.id));
+    assert.match(await other.textContent("#storage-recovery .recovery-status"), /已存入页面顶部的恢复备份/);
+
+    // Two stale tabs both insert into a full list.
+    await set(page, c.key, overflowStore(c, initial));
+    await page.locator("#storage-recovery .recovery-delete").first().click();
+    await page.reload();
+    await other.reload();
+    await addOverflowRecord(page, c);
+    await addOverflowRecord(other, c);
+    const merged = JSON.parse(await get(other, c.key))[c.field];
+    assert.equal(merged.length, c.max);
+    const saved = await archivedRecords(other, c);
+    assert.deepEqual(saved, await normalizedOverflow(other, c, initial.slice(-2)));
+    const ids = new Set([...merged, ...saved].map((r) => r.id));
+    assert.ok(initial.every((r) => ids.has(r.id)));
+  });
+
+  test(c.name + " overflow backup write failures and primary write failures preserve data and retry without duplicates", async (t) => {
+    const initial = overflowData(c);
+    const raw = overflowStore(c, initial);
+    const { page } = await fixture(t, { [c.key]: raw });
+    await failWrites(page, "learn_not_hoard_recovery_*");
+    await addOverflowRecord(page, c);
+    assert.equal(await get(page, c.key), raw);
+    assert.deepEqual(await backups(page), []);
+    assert.match(await page.textContent(c.alert), /无法备份/);
+    assert.match(await page.textContent("#storage-recovery"), /备份失败/);
+
+    await page.evaluate(() => window.restoreSet());
+    await failWrites(page, c.key);
+    await retryOverflow(page, c);
+    assert.equal(await get(page, c.key), raw);
+    const saved = await backups(page);
+    assert.equal(saved.length, 1);
+
+    await page.evaluate(() => window.restoreSet());
+    await retryOverflow(page, c);
+    assert.deepEqual(await backups(page), saved);
+    assert.deepEqual(await archivedRecords(page, c), await normalizedOverflow(page, c, initial.slice(-1)));
+    assert.equal(JSON.parse(await get(page, c.key))[c.field].length, c.max);
+  });
+
+  test(c.name + " ten full overflow backups block saving until the user removes a backup", async (t) => {
+    const initial = overflowData(c);
+    const raw = overflowStore(c, initial);
+    const seed = { [c.key]: raw };
+    for (let i = 1; i <= 10; i += 1) {
+      const list = overflowData(c, c.max, "backup" + i);
+      seed[B(c.archive, i)] = JSON.stringify(c.field === "logs" ? { logs: list } : { version: 2, records: list });
+    }
+    const { page } = await fixture(t, seed, true);
+    // Normalize seeded backups through the same representation the application writes.
+    const normalizedSeed = {};
+    for (let i = 1; i <= 10; i += 1) {
+      const k = B(c.archive, i);
+      const list = await normalizedOverflow(page, c, JSON.parse(seed[k])[c.field]);
+      normalizedSeed[k] = JSON.stringify(c.field === "logs" ? { logs: list } : { version: 2, records: list });
+    }
+    await page.evaluate((data) => {
+      for (const [k, v] of Object.entries(data)) localStorage.setItem(k, v);
+    }, normalizedSeed);
+
+    await addOverflowRecord(page, c);
+    assert.equal(await get(page, c.key), raw);
+    assert.deepEqual(Object.fromEntries((await backups(page)).map((b) => [b.key, b.value])), normalizedSeed);
+    assert.match(await page.textContent(c.alert), /已达 10 份上限/);
+    assert.match(await page.textContent("#storage-recovery .recovery-limit"), /下载并删除/);
+
+    await page.locator("#storage-recovery .recovery-delete").first().click();
+    await retryOverflow(page, c);
+    assert.equal((await backups(page)).length, 10);
+    assert.equal(JSON.parse(await get(page, c.key))[c.field].length, c.max);
+    assert.ok((await archivedRecords(page, c)).some((r) => r.id === initial.at(-1).id));
+  });
+
+  test(c.name + " restoring another backup preserves overflow left unsaved by a failed write", async (t) => {
+    const initial = overflowData(c);
+    const kind = c.field === "logs" ? "workbench" : "loops";
+    const replacement = overflowStore(c, overflowData(c, 1, "replacement"));
+    const { page } = await fixture(t, { [c.key]: overflowStore(c, initial), [B(kind)]: replacement });
+    await failWrites(page, "learn_not_hoard_recovery_*");
+    await addOverflowRecord(page, c);
+    assert.deepEqual((await backups(page)).map((b) => b.key), [B(kind)]);
+    await page.evaluate(() => window.restoreSet());
+    const label = c.field === "logs" ? "工作台原始数据（已备份）" : "闭环记录原始数据（已备份）";
+    const confirmation = await restoreRow(page, label);
+    assert.match(confirmation, /尚未保存/);
+    const restored = JSON.parse(await get(page, c.key));
+    assert.deepEqual(restored[c.field].map((r) => r.id), ["replacement-0"]);
+    assert.ok((await archivedRecords(page, c)).some((r) => r.id === initial.at(-1).id));
+  });
+}
