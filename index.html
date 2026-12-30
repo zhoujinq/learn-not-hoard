@@ -2548,8 +2548,12 @@
       };
       const cache = new Map();
       const failures = new Set();
+      const limited = new Set();
+      const adapters = {};
+      const MAX_BACKUPS = 10;
       let panel = null;
       let previous = "";
+      let status = "";
 
       function nameFor(key) {
         return key === Core.STORAGE_KEY ? "workbench" : "loops";
@@ -2573,6 +2577,10 @@
         return out.sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
       }
 
+      function categoryKeys(storage, name) {
+        return keys(storage).filter((k) => k.startsWith(PREFIX + name + "_"));
+      }
+
       function saveBackup(name, raw) {
         try {
           const storage = window.localStorage;
@@ -2580,9 +2588,16 @@
           for (const k of keys(storage)) {
             if (k.startsWith(prefix) && storage.getItem(k) === raw) {
               failures.delete(name);
+              limited.delete(name);
               render();
               return;
             }
+          }
+          // Backups may be the only copy of user data: refuse new ones instead of deleting old ones.
+          if (categoryKeys(storage, name).length >= MAX_BACKUPS) {
+            const err = new Error("backup limit reached");
+            err.code = "BACKUP_LIMIT";
+            throw err;
           }
           let i = 1;
           while (storage.getItem(prefix + i) !== null) i += 1;
@@ -2590,9 +2605,12 @@
           storage.setItem(k, raw);
           if (storage.getItem(k) !== raw) throw new Error("backup verification failed");
           failures.delete(name);
+          limited.delete(name);
           render();
         } catch (err) {
           failures.add(name);
+          if (err && err.code === "BACKUP_LIMIT") limited.add(name);
+          else limited.delete(name);
           render();
           throw err;
         }
@@ -2602,6 +2620,205 @@
       function prepareWrite(key) {
         const raw = window.localStorage.getItem(key);
         if (needsBackup(key, raw)) saveBackup(nameFor(key), raw);
+      }
+
+      const object = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+      const meaningfulText = (v) => typeof v === "string" && v.trim() !== "";
+
+      function meaningfulWorkbench(data) {
+        return Boolean(meaningfulText(data.goal) || meaningfulText(data.deliverable) ||
+          meaningfulText(data.firstStep) || data.checkedIds.length || data.materials.length || data.logs.length);
+      }
+
+      function parseRecoverable(name, raw) {
+        if (raw == null || raw === "" || Core.isOversizedStorage(raw)) return null;
+        let parsed;
+        try { parsed = JSON.parse(raw); } catch (_err) { return null; }
+
+        if (name === "loops") {
+          if (!Array.isArray(parsed) && !object(parsed)) return null;
+          const list = Array.isArray(parsed) ? parsed : parsed.records;
+          const records = Array.isArray(list) ? Core.normalizeLoopRecords(list) : [];
+          let breaker = null;
+          if (!Array.isArray(parsed) && object(parsed.breaker)) {
+            const b = parsed.breaker;
+            const positive = (v) => {
+              const n = Core.readStrictNumber(v);
+              return n !== null && n > 0;
+            };
+            if (records.length || positive(b.inputSec) || positive(b.outputSec) ||
+                b.mode === "output" || (Core.BREAKER_THRESHOLDS.includes(b.thresholdMin) && b.thresholdMin !== 15)) {
+              breaker = Core.normalizeBreakerState(b);
+            }
+          }
+          if (!records.length && !breaker) return null;
+          return {
+            data: { version: 2, records, breaker },
+            summary: "闭环记录 " + records.length + " 条" + (breaker ? "，含输入熔断计时数据" : "")
+          };
+        }
+
+        if (!object(parsed)) return null;
+        const data = Core.normalizeState(parsed);
+        if (name === "materials") {
+          if (!data.materials.length) return null;
+          return { data: { materials: data.materials }, summary: data.materials.map((m) => m.title).join("、") };
+        }
+        if (!meaningfulWorkbench(data)) return null;
+        const parts = [];
+        if (meaningfulText(data.goal)) parts.push("目标：" + data.goal);
+        else if (meaningfulText(data.deliverable)) parts.push("产出：" + data.deliverable);
+        else if (meaningfulText(data.firstStep)) parts.push("第一步：" + data.firstStep);
+        parts.push("资料 " + data.materials.length + " 份", "学习日志 " + data.logs.length + " 条");
+        return { data, summary: parts.join("；") };
+      }
+
+      function isCleanEmpty(name, raw) {
+        if (raw === null || raw === "") return true;
+        if (Core.storageNeedsBackup(sources[name].key, raw)) return false;
+        return parseRecoverable(name, raw) === null;
+      }
+
+      function planMaterials(current, incoming) {
+        let materials = Core.normalizeState(current).materials;
+        const added = [];
+        const skipped = [];
+        const titleKey = (m) => m.title.trim().toLowerCase();
+        for (const m of incoming.materials) {
+          const existing = materials.find((item) => titleKey(item) === titleKey(m));
+          if (existing) {
+            skipped.push("「" + m.title + "」" + (existing.url === m.url ? "已存在" : "与当前资料同名但链接不同"));
+            continue;
+          }
+          const res = Core.addMaterial(materials, { title: m.title, url: m.url });
+          if (!res.ok) {
+            skipped.push("「" + m.title + "」" + (res.code === "LIMIT_REACHED" ? "超出 3 份资料上限" : res.error));
+            continue;
+          }
+          let id = m.id;
+          const used = new Set(materials.map((item) => item.id));
+          let n = 0;
+          while (used.has(id)) {
+            n += 1;
+            id = "mat_restored_" + n;
+          }
+          const item = { id, title: res.item.title, url: res.item.url };
+          materials = materials.concat([item]);
+          added.push(item);
+        }
+        return { materials, added, skipped };
+      }
+
+      function notify(message) {
+        status = message;
+        previous = "";
+        render();
+      }
+
+      function restore(e) {
+        try {
+          const storage = window.localStorage;
+          const key = sources[e.name].key;
+          const kind = e.name === "loops" ? "loops" : "workbench";
+          const adapter = adapters[kind];
+          if (storage.getItem(e.key) !== e.raw) {
+            notify("这份数据已被其他页面修改或删除，请重新选择要恢复的数据。");
+            return;
+          }
+          const recovered = parseRecoverable(e.name, e.raw);
+          if (!recovered) {
+            notify("无法解析出有效数据，只能下载或删除。");
+            return;
+          }
+          if (adapter.prepare) adapter.prepare();
+          const current = storage.getItem(key);
+          const unsaved = adapter.unsaved();
+          let next;
+          let message;
+          let success;
+
+          if (e.name === "materials") {
+            let base = Core.createDefaultState();
+            if (current && !Core.isOversizedStorage(current)) {
+              try {
+                const parsed = JSON.parse(current);
+                if (object(parsed)) base = Core.normalizeState(parsed);
+              } catch (_err) { /* The original current data is backed up below. */ }
+            }
+            const plan = planMaterials(base, recovered.data);
+            if (!plan.added.length) {
+              notify("未加回资料：" + plan.skipped.join("；") + "。当前资料未改动，备份仍保留。请先调整当前资料后重试，或下载备份。");
+              return;
+            }
+            next = Object.assign({}, base, { materials: plan.materials });
+            message = "将加回资料：" + plan.added.map((m) => "「" + m.title + "」").join("、") +
+              "。当前资料会保留。";
+            if (plan.skipped.length) message += "\n以下资料不会加回：" + plan.skipped.join("；") + "。";
+            success = "已加回 " + plan.added.length + " 份资料。" +
+              (plan.skipped.length ? "未加回：" + plan.skipped.join("；") + "。" : "") +
+              "原备份仍保留。";
+          } else {
+            next = recovered.data;
+            if (e.name === "loops" && !next.breaker) {
+              const existing = Core.parseLoopStorage(current);
+              next = Object.assign({}, next, { breaker: existing.breaker || Core.createBreakerState(15) });
+            }
+            const target = e.name === "loops" ? "闭环记录" : "工作台数据";
+            message = "确定用这份数据替换当前" + target + "吗？\n可恢复内容：" + recovered.summary +
+              "。\n当前对应的数据会先另存为备份，之后可以恢复回来。";
+            if (Core.storageNeedsBackup(key, e.raw)) {
+              message += "\n其中无法载入的部分不会恢复，原始内容仍会保留。";
+            }
+            success = "已恢复" + target + "。";
+            if (!isCleanEmpty(kind, current)) success += "恢复前的数据已另存为备份。";
+
+            let comparable = null;
+            if (current && !Core.storageNeedsBackup(key, current)) {
+              if (e.name === "loops") {
+                const parsed = Core.parseLoopStorage(current);
+                comparable = { version: 2, records: parsed.records, breaker: parsed.breaker };
+              } else comparable = Core.normalizeState(JSON.parse(current));
+            }
+            if (!unsaved && comparable && JSON.stringify(comparable) === JSON.stringify(next)) {
+              notify("当前数据与这份备份中可恢复的内容相同，无需更改。");
+              return;
+            }
+          }
+
+          if (unsaved) message += "\n当前页面尚未保存的更改也会先另存为备份。";
+          if (!window.confirm(message)) {
+            notify("已取消恢复，当前数据未改动。");
+            return;
+          }
+
+          const unchanged = () => storage.getItem(e.key) === e.raw && storage.getItem(key) === current;
+          if (!unchanged()) {
+            notify("数据在确认期间发生了变化，本次未恢复。请重新操作。");
+            return;
+          }
+          const serialized = JSON.stringify(next);
+          if (Core.isOversizedStorage(serialized)) throw new Error("restored data too large");
+
+          if (e.name !== "materials" || Core.storageNeedsBackup(key, current)) {
+            if (!isCleanEmpty(kind, current)) saveBackup(kind, current);
+          }
+          if (unsaved && unsaved !== current && !isCleanEmpty(kind, unsaved)) saveBackup(kind, unsaved);
+
+          if (!unchanged()) {
+            notify("数据在恢复前发生了变化，本次未恢复。请重新操作。");
+            return;
+          }
+          storage.setItem(key, serialized);
+          if (storage.getItem(key) !== serialized) throw new Error("restore verification failed");
+          adapter.apply(next);
+          notify(success);
+        } catch (err) {
+          if (err && err.code === "BACKUP_LIMIT") {
+            notify("恢复未完成：此类备份已达 " + MAX_BACKUPS + " 份上限，无法先保存当前数据。请下载并删除不需要的备份后重试。");
+          } else {
+            notify("恢复遇到错误：无法读取或写入本地存储（可能是浏览器空间不足）。原备份仍保留，请下载需要的数据。");
+          }
+        }
       }
 
       function download(raw, name) {
@@ -2633,7 +2850,7 @@
               entries.push({ key: sources[name].key, name, raw, backup: false });
             }
           }
-          const signature = JSON.stringify([entries, Array.from(failures)]);
+          const signature = JSON.stringify([entries, Array.from(failures), Array.from(limited), status]);
           if (signature === previous) return;
           previous = signature;
           if (!panel) {
@@ -2652,18 +2869,34 @@
 
           const title = document.createElement("p");
           title.style.margin = "0 0 6px";
-          title.textContent = "有本地数据无法完整载入或合并。请下载原始内容以便恢复。";
+          title.textContent = "本地数据恢复：可恢复有效内容，也可以下载原始内容。";
           panel.appendChild(title);
           const desc = document.createElement("p");
           desc.style.margin = "0 0 8px";
           desc.style.fontWeight = "400";
-          desc.textContent = "保存更改前会先备份这些数据；备份失败时不会覆盖原数据。「清空全部本地数据」也会删除这些备份，请先下载需要保留的内容。";
+          desc.textContent = "保存更改前会先备份损坏的数据；备份失败时不会覆盖原数据。「清空全部本地数据」也会删除这些备份，请先下载需要保留的内容。";
           panel.appendChild(desc);
-          if (failures.size) {
+          const full = Object.keys(sources).filter((name) => categoryKeys(storage, name).length >= MAX_BACKUPS);
+          if (full.length) {
+            const limit = document.createElement("p");
+            limit.className = "recovery-limit";
+            limit.setAttribute("role", "alert");
+            limit.textContent = full.map((name) => sources[name].label + " " + categoryKeys(storage, name).length + " 份").join("、") +
+              "。每类最多保存 " + MAX_BACKUPS + " 份备份，已有备份不会自动删除。请下载并删除不需要的备份；达到上限后，需要新建备份的保存和恢复会暂停。";
+            panel.appendChild(limit);
+          }
+          if (Array.from(failures).some((name) => !limited.has(name))) {
             const error = document.createElement("p");
             error.setAttribute("role", "alert");
             error.textContent = "备份失败（可能是浏览器空间不足或存储不可用）。原数据尚未覆盖，请下载原始内容。";
             panel.appendChild(error);
+          }
+          if (status) {
+            const info = document.createElement("p");
+            info.className = "recovery-status";
+            info.setAttribute("role", "status");
+            info.textContent = status;
+            panel.appendChild(info);
           }
           entries.forEach((e, index) => {
             const row = document.createElement("div");
@@ -2672,13 +2905,20 @@
             const label = document.createElement("span");
             label.textContent = (index + 1) + ". " + sources[e.name].label + (e.backup ? "（已备份）" : "（当前存储）");
             row.appendChild(label);
-            if (e.name === "materials") {
-              try {
-                const items = JSON.parse(e.raw).materials;
-                const names = document.createElement("span");
-                names.textContent = items.map((m) => m.title).join("、");
-                row.appendChild(names);
-              } catch (_err) { /* The raw backup is still downloadable. */ }
+            let recovered = null;
+            try { recovered = parseRecoverable(e.name, e.raw); } catch (_err) { /* Keep the raw backup downloadable. */ }
+            const summary = document.createElement("span");
+            summary.style.fontWeight = "400";
+            summary.textContent = recovered ? recovered.summary : "无法解析出有效数据，只能下载或删除。";
+            row.appendChild(summary);
+            if (recovered) {
+              const restoreButton = document.createElement("button");
+              restoreButton.type = "button";
+              restoreButton.className = "recovery-restore";
+              restoreButton.textContent = e.name === "materials" ? "加回资料" : "恢复";
+              restoreButton.setAttribute("aria-label", "恢复第 " + (index + 1) + " 份数据：" + sources[e.name].label);
+              restoreButton.addEventListener("click", () => restore(e));
+              row.appendChild(restoreButton);
             }
             const dl = document.createElement("button");
             dl.type = "button";
@@ -2697,6 +2937,10 @@
                 try {
                   // Another tab may have changed this slot since the panel was rendered.
                   if (window.localStorage.getItem(e.key) === e.raw) window.localStorage.removeItem(e.key);
+                  if (categoryKeys(window.localStorage, e.name).length < MAX_BACKUPS && limited.has(e.name)) {
+                    limited.delete(e.name);
+                    failures.delete(e.name);
+                  }
                   render();
                 } catch (_err) {
                   label.textContent += "（删除失败）";
@@ -2721,12 +2965,18 @@
             }
           }
         } catch (_err) { ok = false; }
-        names.forEach((name) => failures.delete(name));
+        names.forEach((name) => {
+          failures.delete(name);
+          limited.delete(name);
+        });
+        status = "";
+        previous = "";
         render();
         return ok;
       }
 
       window.LearnNotHoardRecovery = {
+        register(kind, adapter) { adapters[kind] = adapter; },
         needsBackup,
         saveBackup,
         prepareWrite,
@@ -3336,6 +3586,20 @@
         renderLogs();
       });
 
+      Recovery.register("workbench", {
+        unsaved() {
+          const local = JSON.stringify(Core.normalizeState(state));
+          return local === JSON.stringify(Core.normalizeState(syncedState)) ? null : local;
+        },
+        apply(data) {
+          state = Core.normalizeState(data);
+          syncedState = cloneState(state);
+          storedStateCorrupt = false;
+          if (els.logAlert.textContent.includes("检测到本地工作台数据损坏")) hideBanner(els.logAlert);
+          renderAll();
+        }
+      });
+
       renderAll();
       if (storedStateCorrupt) {
         showBanner(els.logAlert, "warn", "检测到本地工作台数据损坏，已按空数据打开。可在页面顶部下载原始数据。");
@@ -3898,6 +4162,28 @@
       if (loaded.recovered) {
         banner(els.fAlert, "warn", "检测到本地闭环记录损坏，已按空记录打开。可在页面顶部下载原始数据。");
       }
+
+      window.LearnNotHoardRecovery.register("loops", {
+        prepare() { syncBreakerFromClock(); },
+        unsaved() {
+          const sameRecords = JSON.stringify(records) === JSON.stringify(syncedRecords);
+          const sameBreaker = JSON.stringify(breakerSnapshot(breaker)) === JSON.stringify(breakerSnapshot(syncedBreaker));
+          return sameRecords && sameBreaker ? null :
+            JSON.stringify({ version: 2, records, breaker: breakerSnapshot(breaker) });
+        },
+        apply(data) {
+          stopLoop();
+          records = Core.normalizeLoopRecords(data.records);
+          breaker = data.breaker ? Core.normalizeBreakerState(data.breaker) : Core.createBreakerState(15);
+          syncedRecords = clone(records);
+          syncedBreaker = clone(breaker);
+          if (els.fAlert.textContent.includes("检测到本地闭环记录损坏")) {
+            els.fAlert.className = "alert-banner";
+            els.fAlert.textContent = "";
+          }
+          renderV2();
+        }
+      });
 
       renderV2();
     })();

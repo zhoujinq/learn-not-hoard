@@ -579,15 +579,15 @@ test("v0.2.1 paired link: header and footer link back to learn-by-using-quests w
   assert.doesNotMatch(html, /<(script|link|img|iframe)[^>]+(src|href)="https?:\/\//i);
 });
 
-test("v0.2.2 version metadata: package.json, README and CHANGELOG agree on 0.2.2", () => {
+test("v0.2.3 version metadata: package.json, README and CHANGELOG agree on 0.2.3", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
-  assert.equal(pkg.version, "0.2.2");
+  assert.equal(pkg.version, "0.2.3");
   const readme = fs.readFileSync(path.join(repoRoot, "README.md"), "utf8");
-  assert.match(readme, /当前版本：\*\*v0\.2\.2\*\*/);
+  assert.match(readme, /当前版本：\*\*v0\.2\.3\*\*/);
   assert.match(readme, /https:\/\/zhoujinq\.github\.io\/learn-by-using-quests\//);
   assert.match(readme, /https:\/\/github\.com\/zhoujinq\/learn-by-using-quests/);
   const changelog = fs.readFileSync(path.join(repoRoot, "CHANGELOG.md"), "utf8");
-  assert.match(changelog, /^## \[0\.2\.2\] - \d{4}-\d{2}-\d{2}$/m);
+  assert.match(changelog, /^## \[0\.2\.3\] - \d{4}-\d{2}-\d{2}$/m);
 });
 // ===================== hardening round =====================
 const GOOD_LOOP = {
