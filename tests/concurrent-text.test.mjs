@@ -231,38 +231,44 @@ test("round133: clearing all local data also removes conflict backups", async (t
   assert.equal((await conflictBackups(stale)).length, 0);
 });
 
-async function queuedType(page, selector, value) {
-  return page.evaluate(([sel, v]) => new Promise((resolve) => {
-    const ch = new MessageChannel();
-    ch.port1.onmessage = () => {
-      const el = document.querySelector(sel);
-      const before = el.value;
-      el.value = v;
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-      resolve(before);
-    };
-    ch.port2.postMessage(0);
-  }), [selector, value]);
-}
-
-async function staleOverwrite(page, other, selector, otherValue, ownValue) {
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    const pending = queuedType(other, selector, ownValue);
-    await type(page, selector, otherValue);
-    const before = await pending;
-    await other.waitForTimeout(30);
-    // The queued save must run after the other tab wrote, while still showing the older text.
-    if (before !== otherValue && (await stored(other)).goal === ownValue) return true;
-    await other.waitForTimeout(50);
-  }
-  return false;
-}
-
 test("round133: text overwritten before this tab can read the other tab's write stays recoverable", async (t) => {
   const { page, open } = await fixture(t, { [MAIN]: JSON.stringify({ goal: "起点", deliverable: "保留产出" }) });
   const other = await open();
-  const stale = await staleOverwrite(page, other, "#input-goal", "另一页面写的目标", "本页面写的目标");
-  assert.ok(stale, "expected a save that ran before the other tab's write became visible");
+  await other.evaluate(() => {
+    window.addEventListener("storage", (ev) => {
+      if (window.blockStorageEvents) ev.stopImmediatePropagation();
+    }, true);
+  });
+  let observed;
+  await freezeLocalReads(other);
+  try {
+    await type(page, "#input-goal", "另一页面写的目标");
+    assert.equal((await stored(page)).goal, "另一页面写的目标");
+    assert.equal((await stored(other)).goal, "起点", "saving page still reads the old main storage");
+    assert.equal(await other.inputValue("#input-goal"), "起点");
+    // Record what the save itself reads before it writes the main storage.
+    observed = await other.evaluate((main) => {
+      const get = Storage.prototype.getItem;
+      const reads = [];
+      Storage.prototype.getItem = function (k) {
+        const value = get.apply(this, arguments);
+        if (this === window.localStorage && String(k) === main) reads.push(value === null ? null : JSON.parse(value).goal);
+        return value;
+      };
+      try {
+        const el = document.querySelector("#input-goal");
+        el.value = "本页面写的目标";
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      } finally {
+        Storage.prototype.getItem = get;
+      }
+      return reads;
+    }, MAIN);
+  } finally {
+    await other.evaluate(() => window.thawLocalReads());
+  }
+  assert.ok(observed.length > 0, "the save read localStorage");
+  assert.equal(observed[0], "起点", "expected a save that ran before the other tab's write became visible");
   assert.equal((await stored(other)).goal, "本页面写的目标");
   const entries = await preservedEntries(other);
   assert.ok(entries.some(([f, v]) => f === "goal" && v === "另一页面写的目标"), "overwritten text is preserved");
