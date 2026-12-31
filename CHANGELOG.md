@@ -2,6 +2,11 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/) 与 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式。
 
+## [0.2.6] - 2027-01-01
+
+### Fixed
+- 两个页面同时勾选或取消不同的诊断条目时，按条目合并，不再用后一次保存整组覆盖另一页面刚改的勾选。
+
 ## [0.2.5] - 2027-01-01
 
 ### Fixed

@@ -1796,6 +1796,19 @@
         return JSON.stringify(a) === JSON.stringify(b);
       }
 
+      // Per-question three-way merge. A checkbox this tab changed since its merge base keeps
+      // this tab's choice; a checkbox it did not change takes the other tab's stored choice.
+      // Concurrent checks of different questions are both kept.
+      function mergeCheckedIds(base, local, stored) {
+        const b = new Set(base);
+        const l = new Set(local);
+        const s = new Set(stored);
+        return DIAGNOSTIC_QUESTIONS.map((q) => q.id).filter((id) => {
+          const localChanged = l.has(id) !== b.has(id);
+          return localChanged ? l.has(id) : s.has(id);
+        });
+      }
+
       // Merge this tab's state with what another tab has written since this tab last read or wrote storage.
       function mergeStoredStates(base, local, stored, overflow) {
         const b = normalizeState(base);
@@ -1816,7 +1829,7 @@
           for (let i = MAX_LOGS; i < allLogs.length; i += 1) overflow.push(allLogs[i]);
         }
         return {
-          checkedIds: pick("checkedIds"),
+          checkedIds: mergeCheckedIds(b.checkedIds, l.checkedIds, s.checkedIds),
           goal: pick("goal"),
           deliverable: pick("deliverable"),
           firstStep: pick("firstStep"),
