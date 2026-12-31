@@ -1825,6 +1825,23 @@
         };
       }
 
+      const CONFLICT_TEXT_FIELDS = ["goal", "deliverable", "firstStep"];
+
+      // Text fields that both this tab and another tab changed to different values since this tab's merge base.
+      // The merge keeps this tab's value, so the other tab's stored value would otherwise be lost.
+      function conflictingTextFields(base, local, stored) {
+        const b = normalizeState(base);
+        const l = normalizeState(local);
+        const s = normalizeState(stored);
+        const out = [];
+        for (const field of CONFLICT_TEXT_FIELDS) {
+          if (l[field] !== b[field] && s[field] !== b[field] && l[field] !== s[field] && s[field] !== "") {
+            out.push({ field, value: s[field], kept: l[field] });
+          }
+        }
+        return out;
+      }
+
       function mergeLoopRecords(base, local, stored, overflow) {
         const all = mergeStoredLists(base, local, stored, true);
         if (Array.isArray(overflow)) {
@@ -2547,6 +2564,7 @@
         discardedMergedMaterials,
         mergeStoredStates,
         mergeLoopRecords,
+        conflictingTextFields,
         collectOverflow,
         MAX_LOGS,
         MAX_LOOP_RECORDS,
@@ -2566,8 +2584,10 @@
         loops: { key: Core.LOOP_STORAGE_KEY, label: "闭环记录原始数据" },
         materials: { key: Core.STORAGE_KEY, label: "未合并的资料" },
         "archive-logs": { key: Core.STORAGE_KEY, label: "超出上限的学习日志" },
-        "archive-loops": { key: Core.LOOP_STORAGE_KEY, label: "超出上限的闭环记录" }
+        "archive-loops": { key: Core.LOOP_STORAGE_KEY, label: "超出上限的闭环记录" },
+        conflicts: { key: Core.STORAGE_KEY, label: "其他页面被覆盖的文字" }
       };
+      const CONFLICT_LABELS = { goal: "本次学习主题 / 目标", deliverable: "最小产出物", firstStep: "先硬做什么" };
       const cache = new Map();
       const failures = new Set();
       const limited = new Set();
@@ -2636,6 +2656,123 @@
           render();
           throw err;
         }
+      }
+
+      const validConflict = (c) => object(c) && Object.prototype.hasOwnProperty.call(CONFLICT_LABELS, c.field) &&
+        typeof c.value === "string" && c.value !== "";
+
+      // Keep overwritten texts from concurrent edits in one backup, so repeated conflicts do not fill the slots.
+      function saveConflicts(incoming) {
+        const items = (incoming || []).filter(validConflict);
+        if (!items.length) return;
+        const name = "conflicts";
+        try {
+          const storage = window.localStorage;
+          const prefix = PREFIX + name + "_";
+          const existingKeys = categoryKeys(storage, name);
+          let target = null;
+          let list = [];
+          for (const k of existingKeys) {
+            const raw = storage.getItem(k);
+            if (!raw || Core.isOversizedStorage(raw)) continue;
+            let parsed;
+            try { parsed = JSON.parse(raw); } catch (_err) { continue; }
+            if (!object(parsed) || !Array.isArray(parsed.conflicts) || !parsed.conflicts.every(validConflict)) continue;
+            target = k;
+            list = parsed.conflicts.map((c) => ({ field: c.field, value: c.value, kept: typeof c.kept === "string" ? c.kept : "" }));
+            break;
+          }
+          const seen = new Set(list.map((c) => JSON.stringify([c.field, c.value])));
+          let changed = false;
+          for (const c of items) {
+            const id = JSON.stringify([c.field, c.value]);
+            if (seen.has(id)) continue;
+            seen.add(id);
+            list.push({ field: c.field, value: c.value, kept: typeof c.kept === "string" ? c.kept : "" });
+            changed = true;
+          }
+          if (target && !changed) {
+            failures.delete(name);
+            limited.delete(name);
+            return;
+          }
+          if (!target) {
+            if (existingKeys.length >= MAX_BACKUPS) {
+              const err = new Error("backup limit reached");
+              err.code = "BACKUP_LIMIT";
+              throw err;
+            }
+            let i = 1;
+            while (storage.getItem(prefix + i) !== null) i += 1;
+            target = prefix + i;
+          }
+          const raw = JSON.stringify({ conflicts: list });
+          if (Core.isOversizedStorage(raw)) throw new Error("backup too large");
+          storage.setItem(target, raw);
+          if (storage.getItem(target) !== raw) throw new Error("backup verification failed");
+          failures.delete(name);
+          limited.delete(name);
+          render();
+        } catch (err) {
+          failures.add(name);
+          if (err && err.code === "BACKUP_LIMIT") limited.add(name);
+          else limited.delete(name);
+          render();
+          throw err;
+        }
+      }
+
+      // Chromium can return another tab's previous value from localStorage until this tab processes
+      // that tab's storage event, so a save may overwrite text this tab cannot read yet.
+      // Each tab therefore appends the text it saves to its own key, which no other tab rewrites.
+      const HISTORY_PER_FIELD = 30;
+      const historyTabId = (() => {
+        try {
+          let id = window.sessionStorage.getItem(PREFIX + "history_tab");
+          if (!id) {
+            id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+            window.sessionStorage.setItem(PREFIX + "history_tab", id);
+          }
+          return id;
+        } catch (_err) {
+          return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        }
+      })();
+      const HISTORY_PREFIX = "learn_not_hoard_text_history_";
+      const historyKey = HISTORY_PREFIX + historyTabId;
+
+      function readHistory(storage, key) {
+        const empty = { goal: [], deliverable: [], firstStep: [] };
+        const raw = storage.getItem(key);
+        if (!raw || Core.isOversizedStorage(raw)) return empty;
+        let parsed;
+        try { parsed = JSON.parse(raw); } catch (_err) { return empty; }
+        if (!object(parsed) || !object(parsed.fields)) return empty;
+        for (const field of Object.keys(empty)) {
+          if (Array.isArray(parsed.fields[field])) {
+            empty[field] = parsed.fields[field].filter((v) => typeof v === "string" && v !== "");
+          }
+        }
+        return empty;
+      }
+
+      function recordTextHistory(state) {
+        const storage = window.localStorage;
+        const fields = readHistory(storage, historyKey);
+        let changed = false;
+        for (const field of Object.keys(fields)) {
+          const value = state[field];
+          if (typeof value !== "string" || value === "") continue;
+          const list = fields[field].filter((v) => v !== value);
+          list.push(value);
+          fields[field] = list.slice(-HISTORY_PER_FIELD);
+          changed = true;
+        }
+        if (!changed && storage.getItem(historyKey) === null) return;
+        const raw = JSON.stringify({ fields });
+        if (storage.getItem(historyKey) === raw) return;
+        storage.setItem(historyKey, raw);
+        if (storage.getItem(historyKey) !== raw) throw new Error("history verification failed");
       }
 
       const object = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -2737,6 +2874,14 @@
       }
 
       function saveFailure(name, fallback, hasOverflow) {
+        if (name === "conflicts" && failures.has(name)) {
+          if (limited.has(name)) {
+            return "本次更改未保存：无法备份其他页面写入、将被覆盖的文字，因为" + sources[name].label + "的备份已达 " +
+              MAX_BACKUPS + " 份上限。原存储数据未覆盖，请在页面顶部下载并删除不需要的此类备份后重试。";
+          }
+          return "本次更改未保存：无法备份其他页面写入、将被覆盖的文字（可能是浏览器空间不足或存储不可用）。" +
+            "原存储数据未覆盖，请释放空间后重试。";
+        }
         if (!hasOverflow) return fallback;
         if (limited.has(name)) {
           return "本次更改未保存（本地存储写入失败）：" + sources[name].label + "的备份已达 " + MAX_BACKUPS +
@@ -2763,6 +2908,38 @@
       }
 
       function parseRecoverable(name, raw) {
+        if (name === "history") {
+          if (raw == null || raw === "" || Core.isOversizedStorage(raw)) return null;
+          let parsed;
+          try { parsed = JSON.parse(raw); } catch (_err) { return null; }
+          if (!object(parsed) || !object(parsed.fields)) return null;
+          const conflicts = [];
+          for (const field of Object.keys(CONFLICT_LABELS)) {
+            const list = Array.isArray(parsed.fields[field]) ? parsed.fields[field] : [];
+            for (const value of list) {
+              if (typeof value === "string" && value !== "" && !conflicts.some((c) => c.field === field && c.value === value)) {
+                conflicts.push({ field, value });
+              }
+            }
+          }
+          if (!conflicts.length) return null;
+          return {
+            data: { conflicts },
+            summary: conflicts.map((c) => CONFLICT_LABELS[c.field] + "：「" + c.value + "」").join("；")
+          };
+        }
+        if (name === "conflicts") {
+          if (raw == null || raw === "" || Core.isOversizedStorage(raw)) return null;
+          let parsed;
+          try { parsed = JSON.parse(raw); } catch (_err) { return null; }
+          if (!object(parsed) || !Array.isArray(parsed.conflicts)) return null;
+          const conflicts = parsed.conflicts.filter(validConflict).map((c) => ({ field: c.field, value: c.value }));
+          if (!conflicts.length) return null;
+          return {
+            data: { conflicts },
+            summary: conflicts.map((c) => CONFLICT_LABELS[c.field] + "：「" + c.value + "」").join("；")
+          };
+        }
         if (isArchive(name)) {
           const result = parseRecoverable(name === "archive-logs" ? "workbench" : "loops", raw);
           if (!result) return null;
@@ -2854,6 +3031,74 @@
         status = message;
         previous = "";
         render();
+      }
+
+      function restoreConflict(e, item) {
+        try {
+          const storage = window.localStorage;
+          const key = Core.STORAGE_KEY;
+          const adapter = adapters.workbench;
+          if (storage.getItem(e.key) !== e.raw) {
+            notify("这份数据已被其他页面修改或删除，请重新选择要恢复的数据。");
+            return;
+          }
+          if (adapter.prepare) adapter.prepare();
+          const current = storage.getItem(key);
+          let base = null;
+          if (current === null || current === "") base = Core.createDefaultState();
+          else if (!Core.storageNeedsBackup(key, current)) {
+            try {
+              const parsed = JSON.parse(current);
+              if (object(parsed)) base = Core.normalizeState(parsed);
+            } catch (_err) { base = null; }
+          }
+          if (!base) {
+            notify("当前工作台数据无法正常读取，未放回文字。请先下载或恢复当前数据，备份仍保留。");
+            return;
+          }
+          if (base[item.field] === item.value) {
+            notify("当前「" + CONFLICT_LABELS[item.field] + "」已经是这段文字，无需更改。");
+            return;
+          }
+          const unsaved = adapter.unsaved();
+          let message = "将「" + CONFLICT_LABELS[item.field] + "」放回为：「" + item.value + "」。\n" +
+            (base[item.field] ? "当前内容「" + base[item.field] + "」会先存入这份备份，之后可以再放回。" : "当前这一栏为空。") +
+            "其他内容不变。";
+          if (unsaved) message += "\n当前页面尚未保存的更改也会先另存为备份。";
+          if (!window.confirm(message)) {
+            notify("已取消，当前数据未改动。");
+            return;
+          }
+          const unchanged = () => storage.getItem(e.key) === e.raw && storage.getItem(key) === current;
+          if (!unchanged()) {
+            notify("数据在确认期间发生了变化，本次未放回。请重新操作。");
+            return;
+          }
+          if (unsaved && unsaved !== current && !isCleanEmpty("workbench", unsaved)) saveBackup("workbench", unsaved);
+          if (base[item.field]) {
+            saveConflicts([{ field: item.field, value: base[item.field], kept: item.value }]);
+            // Appending the replaced text rewrites this backup; track its new content.
+            e = Object.assign({}, e, { raw: storage.getItem(e.key) });
+          }
+          if (!unchanged()) {
+            notify("数据在放回前发生了变化，本次未放回。请重新操作。");
+            return;
+          }
+          const next = Object.assign({}, base);
+          next[item.field] = item.value;
+          const serialized = JSON.stringify(next);
+          storage.setItem(key, serialized);
+          if (storage.getItem(key) !== serialized) throw new Error("restore verification failed");
+          adapter.apply(next);
+          render();
+          notify("已放回「" + CONFLICT_LABELS[item.field] + "」。" + (base[item.field] ? "被替换的内容已存入备份。" : ""));
+        } catch (err) {
+          if (err && err.code === "BACKUP_LIMIT") {
+            notify("未放回：备份已达上限，无法先保存当前内容。请下载并删除不需要的备份后重试。");
+          } else {
+            notify("放回遇到错误：无法读取或写入本地存储（可能是浏览器空间不足）。备份仍保留，请下载需要的数据。");
+          }
+        }
       }
 
       function restore(e) {
@@ -3037,6 +3282,7 @@
             }
           }
           const signature = JSON.stringify([entries, Array.from(failures), Array.from(limited), status]);
+          renderTextHistory();
           if (signature === previous) return;
           previous = signature;
           if (!panel) {
@@ -3099,7 +3345,17 @@
             summary.style.fontWeight = "400";
             summary.textContent = recovered ? recovered.summary : "无法解析出有效数据，只能下载或删除。";
             row.appendChild(summary);
-            if (recovered) {
+            if (recovered && e.name === "conflicts") {
+              recovered.data.conflicts.forEach((item) => {
+                const put = document.createElement("button");
+                put.type = "button";
+                put.className = "recovery-conflict-restore";
+                put.textContent = "放回「" + CONFLICT_LABELS[item.field] + "」";
+                put.setAttribute("aria-label", "把「" + item.value + "」放回" + CONFLICT_LABELS[item.field]);
+                put.addEventListener("click", () => restoreConflict(e, item));
+                row.appendChild(put);
+              });
+            } else if (recovered) {
               const restoreButton = document.createElement("button");
               restoreButton.type = "button";
               restoreButton.className = "recovery-restore";
@@ -3143,6 +3399,83 @@
         }
       }
 
+      let historyPanel = null;
+      let historyPrevious = "";
+
+      // Show saved texts that are not the current value of their field, so text overwritten by another page can be put back.
+      function renderTextHistory() {
+        try {
+          const storage = window.localStorage;
+          let current = Core.createDefaultState();
+          const rawMain = storage.getItem(Core.STORAGE_KEY);
+          if (rawMain && !Core.storageNeedsBackup(Core.STORAGE_KEY, rawMain)) {
+            try {
+              const parsed = JSON.parse(rawMain);
+              if (object(parsed)) current = Core.normalizeState(parsed);
+            } catch (_err) { /* Keep defaults. */ }
+          }
+          const items = [];
+          const seen = new Set();
+          const historyKeys = [];
+          for (let i = 0; i < storage.length; i += 1) {
+            const k = storage.key(i);
+            if (k && k.startsWith(HISTORY_PREFIX)) historyKeys.push(k);
+          }
+          historyKeys.sort();
+          for (const k of historyKeys) {
+            const raw = storage.getItem(k);
+            if (raw === null) continue;
+            const fields = readHistory(storage, k);
+            for (const field of Object.keys(CONFLICT_LABELS)) {
+              for (const value of fields[field]) {
+                const id = JSON.stringify([field, value]);
+                if (value === current[field] || seen.has(id)) continue;
+                seen.add(id);
+                items.push({ key: k, raw, name: "history", field, value });
+              }
+            }
+          }
+          const signature = JSON.stringify(items.map((item) => [item.key, item.raw, item.field, item.value]));
+          if (signature === historyPrevious && historyPanel) return;
+          historyPrevious = signature;
+          if (!historyPanel) {
+            if (!items.length) return;
+            historyPanel = document.createElement("section");
+            historyPanel.id = "text-history";
+            historyPanel.className = "alert-banner warn";
+            historyPanel.setAttribute("aria-label", "文字保存记录");
+            historyPanel.style.overflowWrap = "anywhere";
+            const main = document.querySelector("main");
+            main.parentNode.insertBefore(historyPanel, main);
+          }
+          historyPanel.textContent = "";
+          historyPanel.className = "alert-banner warn" + (items.length ? " show" : "");
+          if (!items.length) return;
+          const title = document.createElement("p");
+          title.style.margin = "0 0 6px";
+          title.textContent = "文字保存记录：以下是各页面保存过、但与当前内容不同的文字。如果其他页面的修改被覆盖，可以在这里放回。";
+          historyPanel.appendChild(title);
+          items.forEach((item) => {
+            const row = document.createElement("div");
+            row.className = "text-history-item";
+            row.style.cssText = "display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px;";
+            const label = document.createElement("span");
+            label.textContent = CONFLICT_LABELS[item.field] + "：「" + item.value + "」";
+            row.appendChild(label);
+            const put = document.createElement("button");
+            put.type = "button";
+            put.className = "history-restore";
+            put.textContent = "放回";
+            put.setAttribute("aria-label", "把「" + item.value + "」放回" + CONFLICT_LABELS[item.field]);
+            put.addEventListener("click", () => restoreConflict(item, item));
+            row.appendChild(put);
+            historyPanel.appendChild(row);
+          });
+        } catch (_err) {
+          // Storage may be disabled.
+        }
+      }
+
       function clearAfterReset(names) {
         let ok = true;
         try {
@@ -3167,6 +3500,9 @@
         register(kind, adapter) { adapters[kind] = adapter; },
         needsBackup,
         saveBackup,
+        saveConflicts,
+        recordTextHistory,
+        render,
         saveOverflow,
         announceOverflow,
         saveFailure,
@@ -3179,7 +3515,7 @@
           if (ev.storageArea && ev.storageArea !== window.localStorage) return;
         } catch (_err) { return; }
         if (ev.key === null || ev.key === Core.STORAGE_KEY || ev.key === Core.LOOP_STORAGE_KEY ||
-            (typeof ev.key === "string" && ev.key.startsWith(PREFIX))) render();
+            (typeof ev.key === "string" && (ev.key.startsWith(PREFIX) || ev.key.startsWith(HISTORY_PREFIX)))) render();
       });
       document.addEventListener("DOMContentLoaded", render);
     })();
@@ -3192,6 +3528,7 @@
       const Recovery = window.LearnNotHoardRecovery;
 
       const STORAGE_WRITE_FAILED = "本地存储写入失败（可能被浏览器禁用或空间已满）：本次更改只保留在当前页面，刷新或关闭后会丢失。";
+      const CONFLICT_FIELD_LABELS = { goal: "本次学习主题 / 目标", deliverable: "最小产出物", firstStep: "先硬做什么" };
 
       // Reads the stored workbench. status: "ok" (missing key counts as ok), "corrupt" or "unavailable".
       function readStored() {
@@ -3224,7 +3561,8 @@
 
       // Returns true only when the data really reached localStorage.
       // replace=true writes next as-is (sample load, reset); otherwise edits from other tabs are merged in.
-      let lastDiscardedMaterials = false;
+        let lastDiscardedMaterials = false;
+        let lastTextConflicts = [];
       let pendingLogs = [];
       let logSaveFailure = STORAGE_WRITE_FAILED;
       let lastLogOverflow = "";
@@ -3234,6 +3572,7 @@
         const mergedOverflow = [];
         let overflow = [];
         lastDiscardedMaterials = false;
+        lastTextConflicts = [];
         logSaveFailure = STORAGE_WRITE_FAILED;
         lastLogOverflow = "";
         if (!replace) {
@@ -3241,12 +3580,15 @@
           if (stored.status === "ok") {
             toWrite = Core.mergeStoredStates(syncedState, next, stored.state, mergedOverflow);
             discarded = Core.discardedMergedMaterials(syncedState, next, stored.state, toWrite);
+            lastTextConflicts = Core.conflictingTextFields(syncedState, next, stored.state);
           }
         }
         try {
           const serialized = JSON.stringify(toWrite);
           if (!clearing) Recovery.prepareWrite(Core.STORAGE_KEY);
+          if (!clearing) Recovery.recordTextHistory(toWrite);
           if (discarded.length) Recovery.saveBackup("materials", JSON.stringify({ materials: discarded }));
+          if (lastTextConflicts.length) Recovery.saveConflicts(lastTextConflicts);
           if (!clearing) {
             overflow = Core.collectOverflow(pendingLogs, mergedOverflow, toWrite.logs);
             Recovery.saveOverflow("archive-logs", overflow);
@@ -3255,6 +3597,8 @@
         } catch (_err) {
           state = next;
           logSaveFailure = Recovery.saveFailure("archive-logs", STORAGE_WRITE_FAILED, overflow.length > 0);
+          if (lastTextConflicts.length) logSaveFailure = Recovery.saveFailure("conflicts", logSaveFailure, false);
+          lastTextConflicts = [];
           return false;
         }
         pendingLogs = [];
@@ -3265,6 +3609,12 @@
         lastDiscardedMaterials = discarded.length > 0;
         if (discarded.length) {
           showBanner(els.matAlert, "warn", "部分资料因其他页面的修改或数量上限未能合并，已保存在页面顶部的恢复备份中，可下载查看。");
+        }
+        Recovery.render();
+        if (lastTextConflicts.length) {
+          showBanner(els.matAlert, "warn", "其他页面同时修改了" +
+            lastTextConflicts.map((c) => "「" + CONFLICT_FIELD_LABELS[c.field] + "」").join("、") +
+            "，被覆盖的文字已保存在页面顶部的恢复备份中，可放回或下载。");
         }
         return true;
       }
@@ -3749,7 +4099,13 @@
         state = Core.createDefaultState();
         timer = Core.createTimerState("practice");
         let saved = saveState(state, true, true);
-        if (saved && !Recovery.clearAfterReset(["workbench", "materials", "archive-logs"])) saved = false;
+        if (saved && !Recovery.clearAfterReset(["workbench", "materials", "archive-logs", "conflicts"])) saved = false;
+        if (saved) try {
+          for (let i = window.localStorage.length - 1; i >= 0; i -= 1) {
+            const k = window.localStorage.key(i);
+            if (k && k.startsWith("learn_not_hoard_text_history_")) window.localStorage.removeItem(k);
+          }
+        } catch (_err) { saved = false; }
         if (saved) hideBanner(els.matAlert);
         else showBanner(els.matAlert, "warn", "已清空当前页面，但" + STORAGE_WRITE_FAILED);
         hideBanner(els.logAlert);
