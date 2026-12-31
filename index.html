@@ -2724,19 +2724,14 @@
 
       // Chromium can return another tab's previous value from localStorage until this tab processes
       // that tab's storage event, so a save may overwrite text this tab cannot read yet.
-      // Each tab therefore appends the text it saves to its own key, which no other tab rewrites.
+      // Each document appends the text it saves to its own key, which no other page rewrites.
+      // Keep this identifier in memory: duplicating a tab or using window.open copies sessionStorage.
       const HISTORY_PER_FIELD = 30;
       const historyTabId = (() => {
         try {
-          let id = window.sessionStorage.getItem(PREFIX + "history_tab");
-          if (!id) {
-            id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-            window.sessionStorage.setItem(PREFIX + "history_tab", id);
-          }
-          return id;
-        } catch (_err) {
-          return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-        }
+          if (window.crypto && typeof window.crypto.randomUUID === "function") return window.crypto.randomUUID();
+        } catch (_err) { /* Fall back to a local random identifier. */ }
+        return Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
       })();
       const HISTORY_PREFIX = "learn_not_hoard_text_history_";
       const historyKey = HISTORY_PREFIX + historyTabId;
@@ -4101,10 +4096,13 @@
         let saved = saveState(state, true, true);
         if (saved && !Recovery.clearAfterReset(["workbench", "materials", "archive-logs", "conflicts"])) saved = false;
         if (saved) try {
-          for (let i = window.localStorage.length - 1; i >= 0; i -= 1) {
+          // Collect keys before deleting: Chromium can reorder storage keys when an item is removed.
+          const historyKeys = [];
+          for (let i = 0; i < window.localStorage.length; i += 1) {
             const k = window.localStorage.key(i);
-            if (k && k.startsWith("learn_not_hoard_text_history_")) window.localStorage.removeItem(k);
+            if (k && k.startsWith("learn_not_hoard_text_history_")) historyKeys.push(k);
           }
+          for (const k of historyKeys) window.localStorage.removeItem(k);
         } catch (_err) { saved = false; }
         if (saved) hideBanner(els.matAlert);
         else showBanner(els.matAlert, "warn", "已清空当前页面，但" + STORAGE_WRITE_FAILED);

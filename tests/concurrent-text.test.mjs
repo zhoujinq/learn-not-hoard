@@ -291,3 +291,133 @@ test("round133: ordinary edits in one tab do not create recovery backups", async
   assert.equal((await conflictBackups(page)).length, 0);
   assert.equal(await page.locator("#storage-recovery.show").count(), 0);
 });
+
+// Freeze one page's view of localStorage while retaining its own writes, as Chromium can do
+// before another page's storage notification is processed.
+async function freezeLocalReads(page) {
+  await page.evaluate(() => {
+    const get = Storage.prototype.getItem;
+    const set = Storage.prototype.setItem;
+    const remove = Storage.prototype.removeItem;
+    const key = Storage.prototype.key;
+    const length = Object.getOwnPropertyDescriptor(Storage.prototype, "length");
+    const local = window.localStorage;
+    const snapshot = new Map();
+    for (let i = 0; i < local.length; i += 1) {
+      const k = key.call(local, i);
+      snapshot.set(k, get.call(local, k));
+    }
+    window.blockStorageEvents = true;
+    Storage.prototype.getItem = function (k) {
+      if (this !== local) return get.apply(this, arguments);
+      k = String(k);
+      return snapshot.has(k) ? snapshot.get(k) : null;
+    };
+    Storage.prototype.setItem = function (k, v) {
+      const result = set.apply(this, arguments);
+      if (this === local) snapshot.set(String(k), String(v));
+      return result;
+    };
+    Storage.prototype.removeItem = function (k) {
+      const result = remove.apply(this, arguments);
+      if (this === local) snapshot.delete(String(k));
+      return result;
+    };
+    Storage.prototype.key = function (i) {
+      if (this !== local) return key.apply(this, arguments);
+      const keys = Array.from(snapshot.keys());
+      return Number(i) < keys.length ? keys[Number(i)] : null;
+    };
+    Object.defineProperty(Storage.prototype, "length", {
+      ...length,
+      get() { return this === local ? snapshot.size : length.get.call(this); }
+    });
+    window.thawLocalReads = () => {
+      Storage.prototype.getItem = get;
+      Storage.prototype.setItem = set;
+      Storage.prototype.removeItem = remove;
+      Storage.prototype.key = key;
+      Object.defineProperty(Storage.prototype, "length", length);
+      window.blockStorageEvents = false;
+    };
+  });
+}
+
+for (const mode of ["copied sessionStorage", "window.open"]) {
+  test("round133: pages opened with " + mode + " keep both texts when saving over unread writes", async (t) => {
+    const { context, page, open } = await fixture(t, {
+      [MAIN]: JSON.stringify({ goal: "起点", deliverable: "保留产出" })
+    });
+    await context.addInitScript(() => {
+      window.addEventListener("storage", (ev) => {
+        if (window.blockStorageEvents) ev.stopImmediatePropagation();
+      }, true);
+    });
+    await page.reload();
+    await page.evaluate((frozen) => {
+      sessionStorage.setItem("copied-session-marker", frozen);
+    }, "已复制");
+    await type(page, "#input-goal", "原页面最初的文字");
+
+    let other;
+    if (mode === "window.open") {
+      const [popup] = await Promise.all([
+        context.waitForEvent("page"),
+        page.evaluate(() => { window.open(location.href, "_blank"); })
+      ]);
+      other = popup;
+      await other.waitForLoadState();
+    } else {
+      other = await open();
+      const session = await page.evaluate(() => Object.fromEntries(Object.entries(sessionStorage)));
+      await other.evaluate((data) => {
+        sessionStorage.clear();
+        for (const [k, v] of Object.entries(data)) sessionStorage.setItem(k, v);
+      }, session);
+      await other.reload();
+    }
+    const pageErrors = [];
+    other.on("pageerror", (err) => pageErrors.push(String(err)));
+    assert.equal(await other.evaluate(() => sessionStorage.getItem("copied-session-marker")), "已复制",
+      "the new page must inherit the original page's sessionStorage");
+
+    const cases = [
+      { writer: page, saver: other, selector: "#input-goal", field: "goal", first: "新页面读到旧值前原页面写的目标", second: "新页面随后保存的目标" },
+      { writer: other, saver: page, selector: "#input-deliverable", field: "deliverable", first: "新页面写的产出", second: "原页面读到旧值时保存的产出" },
+      { writer: other, saver: page, selector: "#input-goal", field: "goal", first: "新页面再次写的目标", second: "原页面再次读到旧值时保存的目标" }
+    ];
+    for (const c of cases) {
+      // Synchronize both documents before each round without dropping stored history.
+      await c.writer.reload();
+      await c.saver.reload();
+      await freezeLocalReads(c.saver);
+      try {
+        await type(c.writer, c.selector, c.first);
+        assert.equal((await stored(c.writer))[c.field], c.first);
+        assert.notEqual((await stored(c.saver))[c.field], c.first, "saving page still reads the old main storage");
+        const writerKeys = Object.entries(await dump(c.writer))
+          .filter(([k, v]) => k.startsWith(HISTORY) && JSON.parse(v).fields[c.field].includes(c.first))
+          .map(([k]) => k);
+        assert.ok(writerKeys.length > 0, "writer recorded its text");
+        await type(c.saver, c.selector, c.second);
+      } finally {
+        await c.saver.evaluate(() => window.thawLocalReads());
+      }
+      assert.equal((await stored(c.saver))[c.field], c.second, "later save stays visible");
+      const entries = await preservedEntries(c.saver);
+      for (const value of [c.first, c.second]) {
+        assert.ok(entries.some(([f, v]) => f === c.field && v === value), "missing " + c.field + ": " + value);
+      }
+    }
+    assert.deepEqual(pageErrors, []);
+
+    await page.reload();
+    const history = await page.locator("#text-history").textContent();
+    assert.match(history, /原页面最初的文字/);
+    for (const c of cases) assert.ok(history.includes(c.first), "history still shows " + c.first);
+
+    await confirmClick(page, page.locator("#btn-reset-all"), true);
+    const remaining = Object.keys(await dump(page)).filter((k) => k.startsWith(HISTORY) || k.startsWith(CONFLICTS));
+    assert.deepEqual(remaining, []);
+  });
+}
